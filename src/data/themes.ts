@@ -149,13 +149,22 @@ export function applyThemeToDom(theme: ThemeConfig): void {
     root.setAttribute('data-theme', theme.preset || 'peach');
   }
 
-  // Update PWA theme-color meta tag
+  // Update PWA / browser status-bar theme-color to blend seamlessly with top canvas
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    const color =
-      theme.preset === 'custom'
-        ? theme.custom
-        : THEME_PRESETS.find((p) => p.id === theme.preset)?.swatch || '#ec7d8d';
+    const lightTopTints: Record<string, string> = {
+      peach: '#fce8ec',
+      sakura: '#fde9f2',
+      matcha: '#e8f6ef',
+      lilac: '#f0eaff',
+      sky: '#e7f3ff',
+      butter: '#fdf3df',
+    };
+    const color = dark
+      ? '#17131e'
+      : theme.preset === 'custom'
+        ? lighten(theme.custom || '#ec7d8d', 0.78)
+        : lightTopTints[theme.preset || 'peach'] || '#fce8ec';
     metaTheme.setAttribute('content', color);
   }
 

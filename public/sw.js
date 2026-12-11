@@ -1,11 +1,12 @@
 'use strict';
 
-const CACHE_NAME = 'nurseshift-cache-v4';
+const CACHE_NAME = 'nurseshift-cache-v5';
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './icons/icon-192.png',
   './icons/icon-192.svg',
   './icons/icon-512.svg',
   './icons/icon-maskable.svg',
