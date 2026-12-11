@@ -1,0 +1,784 @@
+import React, { useState } from 'react';
+import {
+  CalendarPlus,
+  Clock,
+  Download,
+  Image as ImageIcon,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  UserCircle2,
+  X,
+} from 'lucide-react';
+import type {
+  BgConfig,
+  BgPosition,
+  MediaGalleryItem,
+  PayRates,
+  ShiftPreset,
+  UserProfile,
+} from '../types';
+import { BG_PRESETS } from '../data/themes';
+import { KAWAII_AVATARS, resolveAvatarSrc } from '../data/avatars';
+import { calcShiftHours, fmtH, THAI_MONTHS } from '../utils/schedule';
+import { ShiftIcon } from './ShiftIcon';
+import { TimePicker } from './TimePicker';
+import { resolveBgLayerStyle } from './CalendarView';
+
+export interface SettingsViewProps {
+  year: number;
+  month: number;
+  presets: ShiftPreset[];
+  onUpdatePresetTime: (presetId: string, field: 'start' | 'end', value: string) => void;
+  onAddPreset: (label: string, short: string, start: string, end: string) => void;
+  onDeletePreset: (presetId: string) => void;
+  onSyncPresetsToMonth: () => void;
+  onResetPresets: () => void;
+
+  bg: BgConfig;
+  wallpaperGallery: MediaGalleryItem[];
+  onBgChange: (next: BgConfig) => void;
+  onUploadWallpapers: (files: FileList | File[]) => void;
+  onDeleteWallpaper: (id: string) => void;
+
+  profile: UserProfile;
+  avatarGallery: MediaGalleryItem[];
+  onProfileChange: (next: UserProfile) => void;
+  onUploadAvatars: (files: FileList | File[]) => void;
+  onDeleteAvatar: (id: string) => void;
+
+  rates: PayRates;
+  onRatesChange: (next: PayRates) => void;
+
+  onExportIcsMonth: () => void;
+  onExportIcsYear: () => void;
+  onImportIcs: (file: File) => void;
+
+  onExportBackup: () => void;
+  onImportBackup: (file: File) => void;
+  backupStatus?: { text: string; tone: 'idle' | 'ok' | 'err' };
+}
+
+const BG_PRESET_ITEMS: { id: string; label: string; isPastel: boolean }[] = [
+  { id: 'none', label: 'ไม่มีพื้นหลัง', isPastel: false },
+  { id: 'sakuraCloud', label: 'Sakura', isPastel: true },
+  { id: 'peachCream', label: 'Peach', isPastel: true },
+  { id: 'lilacDream', label: 'Lilac', isPastel: true },
+];
+
+const BG_POS_ITEMS: { id: BgPosition; label: string }[] = [
+  { id: 'top', label: 'ด้านบน' },
+  { id: 'center', label: 'กึ่งกลาง' },
+  { id: 'bottom', label: 'ด้านล่าง' },
+];
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  year,
+  month,
+  presets,
+  onUpdatePresetTime,
+  onAddPreset,
+  onDeletePreset,
+  onSyncPresetsToMonth,
+  onResetPresets,
+  bg,
+  wallpaperGallery,
+  onBgChange,
+  onUploadWallpapers,
+  onDeleteWallpaper,
+  profile,
+  avatarGallery,
+  onProfileChange,
+  onUploadAvatars,
+  onDeleteAvatar,
+  rates,
+  onRatesChange,
+  onExportIcsMonth,
+  onExportIcsYear,
+  onImportIcs,
+  onExportBackup,
+  onImportBackup,
+  backupStatus,
+}) => {
+  const [newLabel, setNewLabel] = useState('');
+  const [newShort, setNewShort] = useState('');
+  const [newStart, setNewStart] = useState('08:00');
+  const [newEnd, setNewEnd] = useState('12:00');
+
+  const [bgUrlInput, setBgUrlInput] = useState(
+    bg.type === 'image' && bg.value && !bg.value.startsWith('data:') ? bg.value : ''
+  );
+  const [isDraggingBg, setIsDraggingBg] = useState(false);
+
+  const previewBgStyle = resolveBgLayerStyle(bg, wallpaperGallery);
+  const currentAvatarSrc = resolveAvatarSrc(profile.avatar, avatarGallery);
+
+  const handleAddCustomPreset = (e: React.FormEvent) => {
+    e.preventDefault();
+    const label = newLabel.trim();
+    if (!label) return;
+    const short = newShort.trim() || label.slice(0, 2);
+    onAddPreset(label, short, newStart, newEnd);
+    setNewLabel('');
+    setNewShort('');
+  };
+
+  const handleApplyBgUrl = () => {
+    const trimmed = bgUrlInput.trim();
+    if (!trimmed) return;
+    onBgChange({ ...bg, type: 'image', value: trimmed });
+  };
+
+  const handleDropBg = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingBg(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      onUploadWallpapers(e.dataTransfer.files);
+    }
+  };
+
+  const handleRateNum = (key: keyof PayRates, raw: string) => {
+    const val = Math.max(0, Number(raw) || 0);
+    onRatesChange({ ...rates, [key]: val });
+  };
+
+  return (
+    <section className="settings-page" aria-label="ตั้งค่าระบบและโปรไฟล์">
+      {/* Row 1: Shift Presets Manager + Calendar Background Studio */}
+      <div className="settings-grid">
+        {/* Shift Time Presets Manager */}
+        <article className="side-card">
+          <div className="card-head">
+            <div className="card-title-row">
+              <Clock size={16} className="accent-icon" />
+              <h2 className="card-title">ตั้งค่าเวลาเวรมาตรฐาน</h2>
+            </div>
+            <span className="card-sub">ปรับเวลาเริ่มต้น–สิ้นสุดของแต่ละเวร</span>
+          </div>
+
+          <div className="preset-table">
+            {presets.map((p) => {
+              const hrs = p.hasTime ? calcShiftHours(p) : 0;
+              return (
+                <div key={p.id} className="preset-row">
+                  <div className="preset-main">
+                    <span className={`badge b-${p.colorKey || 'custom'}`}>
+                      <ShiftIcon name={p.icon} size={12} />
+                      <span>{p.short}</span>
+                    </span>
+                    <strong>{p.label}</strong>
+                  </div>
+
+                  {p.hasTime ? (
+                    <div className="preset-times-wrap">
+                      <span className="preset-time-lbl">ตั้งแต่</span>
+                      <TimePicker
+                        value={p.start || '08:00'}
+                        onChange={(v) => onUpdatePresetTime(p.id, 'start', v)}
+                        ariaLabel={`เวลาเริ่มเวร${p.label}`}
+                      />
+                      <span className="preset-time-lbl">ถึง</span>
+                      <TimePicker
+                        value={p.end || '16:00'}
+                        onChange={(v) => onUpdatePresetTime(p.id, 'end', v)}
+                        ariaLabel={`เวลาเลิกเวร${p.label}`}
+                      />
+                      <span className="preset-hrs">{fmtH(hrs)} ชม.</span>
+                    </div>
+                  ) : (
+                    <span className="card-sub">เต็มวัน (ไม่นับชั่วโมง)</span>
+                  )}
+
+                  {!p.builtin && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => onDeletePreset(p.id)}
+                      title={`ลบเวร ${p.label}`}
+                      aria-label={`ลบเวร ${p.label}`}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <form className="add-shift-box" onSubmit={handleAddCustomPreset}>
+            <div className="add-shift-title">
+              <Plus size={14} />
+              <span>เพิ่มประเภทเวรใหม่ (เช่น เวรครึ่งวัน, On-call, อบรม)</span>
+            </div>
+            <div className="add-shift-row">
+              <input
+                type="text"
+                className="input-sm"
+                style={{ flex: '1 1 130px' }}
+                placeholder="ชื่อเวร (เช่น ควงบ่าย)"
+                value={newLabel}
+                onChange={(e) => setNewLabel(e.target.value)}
+                maxLength={18}
+              />
+              <input
+                type="text"
+                className="input-sm"
+                style={{ width: 70 }}
+                placeholder="ย่อ"
+                value={newShort}
+                onChange={(e) => setNewShort(e.target.value)}
+                maxLength={4}
+              />
+              <TimePicker
+                value={newStart}
+                onChange={setNewStart}
+                ariaLabel="เวลาเริ่มเวรใหม่"
+              />
+              <span className="preset-time-lbl">–</span>
+              <TimePicker
+                value={newEnd}
+                onChange={setNewEnd}
+                ariaLabel="เวลาเลิกเวรใหม่"
+              />
+              <button type="submit" className="btn-primary">
+                <Plus size={14} />
+                <span>เพิ่มเวร</span>
+              </button>
+            </div>
+          </form>
+
+          <div className="settings-foot-row">
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={onSyncPresetsToMonth}
+            >
+              <RefreshCw size={14} />
+              <span>อัปเดตเวลาให้เวรเดิมในเดือนนี้ด้วย</span>
+            </button>
+            <button
+              type="button"
+              className="btn-ghost danger"
+              onClick={onResetPresets}
+            >
+              <RotateCcw size={14} />
+              <span>รีเซ็ตค่าเริ่มต้น</span>
+            </button>
+          </div>
+        </article>
+
+        {/* Calendar Background Studio */}
+        <article className="side-card">
+          <div className="card-head">
+            <div className="card-title-row">
+              <ImageIcon size={16} className="accent-icon" />
+              <h2 className="card-title">พื้นหลังปฏิทิน (Background Studio)</h2>
+            </div>
+            <span className="card-sub">ลากรูปมาวางหรือเลือกจากคลัง</span>
+          </div>
+
+          {/* Live Mini Preview with Drag & Drop */}
+          <div
+            className={`bg-preview-box${isDraggingBg ? ' drag-over' : ''}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingBg(true);
+            }}
+            onDragLeave={() => setIsDraggingBg(false)}
+            onDrop={handleDropBg}
+          >
+            {previewBgStyle && (
+              <div className="bg-layer" style={previewBgStyle} />
+            )}
+            <div className="bg-preview-sample">
+              <div className="bg-preview-tile">
+                <span>1</span>
+                <span className="badge b-morning">เช้า</span>
+              </div>
+              <div className="bg-preview-tile">
+                <span>2</span>
+                <span className="badge b-afternoon">บ่าย</span>
+              </div>
+              <div className="bg-preview-tile">
+                <span>3</span>
+                <span className="badge b-night">ดึก</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="upload-row">
+            <label className="file-label">
+              <Upload size={14} />
+              <span>อัปโหลดรูปจากคลังภาพ</span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="sr-file-input"
+                onChange={(e) => {
+                  if (e.target.files?.length) {
+                    onUploadWallpapers(e.target.files);
+                    e.target.value = '';
+                  }
+                }}
+              />
+            </label>
+            {bg.type !== 'none' && (
+              <button
+                type="button"
+                className="btn-ghost danger"
+                onClick={() => onBgChange({ ...bg, type: 'none', value: '' })}
+              >
+                ล้างพื้นหลัง
+              </button>
+            )}
+          </div>
+
+          {/* Personal Background Gallery (IndexedDB) */}
+          <div className="field">
+            <label>คลังรูปพื้นหลังของฉัน ({wallpaperGallery.length})</label>
+            <div className="bg-gallery-grid">
+              {wallpaperGallery.length === 0 ? (
+                <div className="bg-gallery-empty">
+                  ยังไม่มีรูปในคลัง · อัปโหลดหรือลากรูปมาวางด้านบนเพื่อเก็บไว้ใช้ซ้ำได้ทันที
+                </div>
+              ) : (
+                wallpaperGallery.map((item) => {
+                  const isActive = bg.type === 'gallery' && bg.value === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`bg-gallery-item${isActive ? ' active' : ''}`}
+                      onClick={() =>
+                        onBgChange({ ...bg, type: 'gallery', value: item.id })
+                      }
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onBgChange({ ...bg, type: 'gallery', value: item.id });
+                        }
+                      }}
+                    >
+                      <img src={item.dataUrl} alt="ภาพพื้นหลังที่บันทึกไว้" />
+                      <button
+                        type="button"
+                        className="bg-gallery-del"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteWallpaper(item.id);
+                        }}
+                        aria-label="ลบรูปพื้นหลังนี้"
+                        title="ลบรูปนี้"
+                      >
+                        <X size={11} />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* URL Input */}
+          <div className="field">
+            <label htmlFor="bgUrlField">หรือวางลิงก์รูปภาพ (URL)</label>
+            <div className="url-row">
+              <input
+                id="bgUrlField"
+                type="url"
+                className="input-sm"
+                placeholder="https://example.com/pastel-wallpaper.jpg"
+                value={bgUrlInput}
+                onChange={(e) => setBgUrlInput(e.target.value)}
+              />
+              <button type="button" className="btn-ghost" onClick={handleApplyBgUrl}>
+                ใช้ลิงก์
+              </button>
+            </div>
+          </div>
+
+          {/* 4 Pastel Presets */}
+          <div className="field">
+            <label>พื้นหลังพาสเทลสำเร็จรูป</label>
+            <div className="bg-presets-grid">
+              {BG_PRESET_ITEMS.map((item) => {
+                const isActive =
+                  (item.id === 'none' && bg.type === 'none') ||
+                  (bg.type === 'preset' && bg.value === item.id);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`bg-preset-btn${item.isPastel ? ' is-pastel' : ''}${isActive ? ' active' : ''}`}
+                    style={
+                      item.id !== 'none'
+                        ? { background: BG_PRESETS[item.id] }
+                        : undefined
+                    }
+                    onClick={() =>
+                      onBgChange({
+                        ...bg,
+                        type: item.id === 'none' ? 'none' : 'preset',
+                        value: item.id === 'none' ? '' : item.id,
+                      })
+                    }
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Position Selector */}
+          <div className="field">
+            <label>ตำแหน่งรูปภาพ</label>
+            <div className="bg-pos-segmented">
+              {BG_POS_ITEMS.map((pos) => (
+                <button
+                  key={pos.id}
+                  type="button"
+                  className={`bg-pos-btn${(bg.position || 'center') === pos.id ? ' active' : ''}`}
+                  onClick={() => onBgChange({ ...bg, position: pos.id })}
+                >
+                  {pos.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Opacity & Blur Sliders */}
+          <div className="slider-group">
+            <div className="slider-head">
+              <span>ความชัดพื้นหลัง</span>
+              <span>{bg.opacity}%</span>
+            </div>
+            <input
+              type="range"
+              className="slider-input"
+              min={5}
+              max={85}
+              value={bg.opacity}
+              onChange={(e) =>
+                onBgChange({ ...bg, opacity: Number(e.target.value) })
+              }
+            />
+          </div>
+
+          <div className="slider-group">
+            <div className="slider-head">
+              <span>ความเบลอพื้นหลัง</span>
+              <span>{bg.blur}px</span>
+            </div>
+            <input
+              type="range"
+              className="slider-input"
+              min={0}
+              max={14}
+              value={bg.blur}
+              onChange={(e) =>
+                onBgChange({ ...bg, blur: Number(e.target.value) })
+              }
+            />
+          </div>
+        </article>
+      </div>
+
+      {/* Row 2: Personal Info, Kawaii Avatar Studio & Salary/Rates */}
+      <article className="side-card">
+        <div className="card-head">
+          <div className="card-title-row">
+            <UserCircle2 size={16} className="accent-icon" />
+            <h2 className="card-title">ข้อมูลส่วนตัว, รูปโปรไฟล์ และอัตราเงินเดือน/ค่าเวร</h2>
+          </div>
+          <span className="card-sub">ใช้คำนวณรายได้รายเดือนและสถิติรายปี</span>
+        </div>
+
+        {/* Kawaii Avatar Studio */}
+        <div className="avatar-studio">
+          <div className="avatar-studio-left">
+            <span className="avatar-circle avatar-lg">
+              <img src={currentAvatarSrc} alt="รูปโปรไฟล์ปัจจุบัน" className="avatar-img" />
+            </span>
+            <div className="avatar-studio-actions">
+              <strong style={{ fontSize: 13 }}>รูปโปรไฟล์คาวาอี้ (Avatar Studio)</strong>
+              <span className="card-sub">เลือกตัวละครน่ารัก หรืออัปโหลดรูปตัวเอง</span>
+              <label className="file-label" style={{ padding: '5px 11px', fontSize: 12 }}>
+                <Upload size={13} />
+                <span>อัปโหลดรูปโปรไฟล์</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="sr-file-input"
+                  onChange={(e) => {
+                    if (e.target.files?.length) {
+                      onUploadAvatars(e.target.files);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="avatar-presets-grid">
+            {KAWAII_AVATARS.map((av) => {
+              const active =
+                profile.avatar?.type === 'preset' && profile.avatar?.value === av.id;
+              return (
+                <button
+                  key={av.id}
+                  type="button"
+                  className={`avatar-preset-btn${active ? ' active' : ''}`}
+                  onClick={() =>
+                    onProfileChange({
+                      ...profile,
+                      avatar: { type: 'preset', value: av.id },
+                    })
+                  }
+                >
+                  <span className="avatar-preset-thumb">
+                    <img src={av.img} alt={av.name} />
+                  </span>
+                  <span>{av.name}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="avatar-my-gallery">
+            <span className="card-sub" style={{ fontWeight: 600 }}>
+              คลังรูปโปรไฟล์ของฉัน ({avatarGallery.length})
+            </span>
+            <div className="avatar-my-grid">
+              {avatarGallery.length === 0 ? (
+                <div className="avatar-my-empty">
+                  ยังไม่มีรูปโปรไฟล์ที่อัปโหลดเอง · กด &ldquo;อัปโหลดรูปโปรไฟล์&rdquo; เพื่อเพิ่มได้หลายรูป
+                </div>
+              ) : (
+                avatarGallery.map((item) => {
+                  const active =
+                    profile.avatar?.type === 'gallery' && profile.avatar?.value === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`avatar-my-item${active ? ' active' : ''}`}
+                      onClick={() =>
+                        onProfileChange({
+                          ...profile,
+                          avatar: { type: 'gallery', value: item.id },
+                        })
+                      }
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onProfileChange({
+                            ...profile,
+                            avatar: { type: 'gallery', value: item.id },
+                          });
+                        }
+                      }}
+                    >
+                      <img src={item.dataUrl} alt="รูปโปรไฟล์ของฉัน" />
+                      <button
+                        type="button"
+                        className="avatar-my-del"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteAvatar(item.id);
+                        }}
+                        aria-label="ลบรูปโปรไฟล์นี้"
+                        title="ลบรูปนี้"
+                      >
+                        <X size={10} />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Profile & Rates Form */}
+        <div className="rate-grid">
+          <div className="field">
+            <label htmlFor="profName">ชื่อเล่น / ชื่อ</label>
+            <input
+              id="profName"
+              type="text"
+              className="input-sm"
+              placeholder="เช่น พยาบาลพลอย"
+              value={profile.name}
+              onChange={(e) => onProfileChange({ ...profile, name: e.target.value })}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="profWard">หอผู้ป่วย / วอร์ดหลัก</label>
+            <input
+              id="profWard"
+              type="text"
+              className="input-sm"
+              placeholder="เช่น ICU, ER, Med 1"
+              value={profile.ward}
+              onChange={(e) => onProfileChange({ ...profile, ward: e.target.value })}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="rateBase">เงินเดือนประจำ (บาท/เดือน)</label>
+            <input
+              id="rateBase"
+              type="number"
+              min={0}
+              step={500}
+              className="input-sm"
+              value={rates.baseSalary}
+              onChange={(e) => handleRateNum('baseSalary', e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="rateFixed">ค่าประจำตำแหน่ง / พ.ต.ส. (บาท)</label>
+            <input
+              id="rateFixed"
+              type="number"
+              min={0}
+              step={100}
+              className="input-sm"
+              value={rates.fixedAllowance}
+              onChange={(e) => handleRateNum('fixedAllowance', e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="rateAfternoon">ค่าเวรบ่าย (บาท/เวร)</label>
+            <input
+              id="rateAfternoon"
+              type="number"
+              min={0}
+              step={10}
+              className="input-sm"
+              value={rates.afternoon}
+              onChange={(e) => handleRateNum('afternoon', e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="rateNight">ค่าเวรดึก (บาท/เวร)</label>
+            <input
+              id="rateNight"
+              type="number"
+              min={0}
+              step={10}
+              className="input-sm"
+              value={rates.night}
+              onChange={(e) => handleRateNum('night', e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="rateOt">ค่า OT (บาท/ชั่วโมง)</label>
+            <input
+              id="rateOt"
+              type="number"
+              min={0}
+              step={10}
+              className="input-sm"
+              value={rates.ot}
+              onChange={(e) => handleRateNum('ot', e.target.value)}
+            />
+          </div>
+        </div>
+      </article>
+
+      {/* Row 3: External Calendar Sync (.ics) + JSON Backup & Restore */}
+      <div className="settings-grid">
+        {/* External Calendar Sync */}
+        <article className="side-card">
+          <div className="card-head">
+            <div className="card-title-row">
+              <CalendarPlus size={16} className="accent-icon" />
+              <h2 className="card-title">เชื่อมต่อปฏิทินภายนอก (.ics)</h2>
+            </div>
+            <span className="card-sub">Apple Calendar · Google Calendar · Outlook</span>
+          </div>
+
+          <div className="backup-actions">
+            <button type="button" className="btn-primary" onClick={onExportIcsMonth}>
+              <Download size={14} />
+              <span>ส่งออก .ics เดือน{THAI_MONTHS[month]}</span>
+            </button>
+            <button type="button" className="btn-ghost" onClick={onExportIcsYear}>
+              <Download size={14} />
+              <span>ส่งออกทั้งปี พ.ศ. {year + 543}</span>
+            </button>
+            <label className="btn-ghost" style={{ cursor: 'pointer' }}>
+              <Upload size={14} />
+              <span>นำเข้าไฟล์ .ics</span>
+              <input
+                type="file"
+                accept=".ics,text/calendar"
+                className="sr-file-input"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    onImportIcs(f);
+                    e.target.value = '';
+                  }
+                }}
+              />
+            </label>
+          </div>
+          <div className="backup-meta">
+            ไฟล์ .ics จะรวมชื่อเวร เวลาเข้า-ออก หอผู้ป่วย หมายเหตุ เช็กลิสต์ และเวลาแจ้งเตือนอัตโนมัติ
+          </div>
+        </article>
+
+        {/* JSON Backup & Restore */}
+        <article className="side-card backup-card">
+          <div className="card-head">
+            <div className="card-title-row">
+              <ShieldCheck size={16} className="accent-icon" />
+              <h2 className="card-title">สำรอง & กู้คืนข้อมูล (JSON Backup)</h2>
+            </div>
+            <span className="card-sub">เก็บข้อมูลตารางเวรส่วนตัวไว้ปลอดภัย</span>
+          </div>
+
+          <div className="backup-actions">
+            <button type="button" className="btn-primary" onClick={onExportBackup}>
+              <Download size={14} />
+              <span>ดาวน์โหลดไฟล์สำรอง (.json)</span>
+            </button>
+            <label className="btn-ghost" style={{ cursor: 'pointer' }}>
+              <Upload size={14} />
+              <span>กู้คืนข้อมูลจากไฟล์</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="sr-file-input"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    onImportBackup(f);
+                    e.target.value = '';
+                  }
+                }}
+              />
+            </label>
+          </div>
+
+          <div
+            className={`backup-meta${backupStatus?.tone === 'ok' ? ' ok' : backupStatus?.tone === 'err' ? ' err' : ''}`}
+          >
+            {backupStatus?.text ||
+              'ข้อมูลตารางเวรทั้งหมดบันทึกในเครื่องอัตโนมัติ แนะนำให้สำรองไฟล์เก็บไว้เมื่อย้ายเครื่อง'}
+          </div>
+        </article>
+      </div>
+    </section>
+  );
+};

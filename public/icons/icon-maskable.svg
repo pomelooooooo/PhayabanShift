@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg-peach-maskable" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fff1f3"/>
+      <stop offset="52%" stop-color="#fbd2da"/>
+      <stop offset="100%" stop-color="#ec7d8d"/>
+    </linearGradient>
+    <linearGradient id="heart-cream-maskable" x1="256" y1="146" x2="256" y2="378" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#fff4f6"/>
+    </linearGradient>
+    <linearGradient id="cross-rose-maskable" x1="256" y1="212" x2="256" y2="310" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f28c9b"/>
+      <stop offset="100%" stop-color="#df6276"/>
+    </linearGradient>
+    <filter id="soft-shadow-maskable" x="108" y="128" width="296" height="284" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#b8485b" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <!-- Full-bleed Peach Milk Background for Maskable Safe Zone -->
+  <rect width="512" height="512" fill="url(#bg-peach-maskable)"/>
+  <circle cx="152" cy="136" r="110" fill="#ffffff" fill-opacity="0.22"/>
+
+  <!-- Cute Rounded Heart centered within 80% safe zone -->
+  <g filter="url(#soft-shadow-maskable)">
+    <path d="M256 372C250.8 372 245.7 370.1 241.8 366.6C188.6 321.7 141.5 280.6 141.5 227.6C141.5 189.6 170.8 160.3 207.2 160.3C228.1 160.3 245.9 170 256 185.1C266.1 170 283.9 160.3 304.8 160.3C341.2 160.3 370.5 189.6 370.5 227.6C370.5 280.6 323.4 321.7 270.2 366.6C266.3 370.1 261.2 372 256 372Z" fill="url(#heart-cream-maskable)"/>
+  </g>
+
+  <!-- Rounded Medical Cross -->
+  <rect x="238" y="214" width="36" height="94" rx="15" fill="url(#cross-rose-maskable)"/>
+  <rect x="209" y="243" width="94" height="36" rx="15" fill="url(#cross-rose-maskable)"/>
+
+  <!-- Tiny Sparkles inside safe zone -->
+  <path d="M366 130L371.6 145.4L387 151L371.6 156.6L366 172L360.4 156.6L345 151L360.4 145.4L366 130Z" fill="#fffaf0"/>
+  <path d="M138 334L141.9 344.2L152 348L141.9 351.8L138 362L134.1 351.8L124 348L134.1 344.2L138 334Z" fill="#fffaf0" fill-opacity="0.9"/>
+  <circle cx="378" cy="336" r="7.5" fill="#fffaf0" fill-opacity="0.8"/>
+</svg>

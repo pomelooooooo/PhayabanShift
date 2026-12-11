@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="bg-peach-192" x1="16" y1="12" x2="176" y2="180" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fff1f3"/>
+      <stop offset="52%" stop-color="#fbd2da"/>
+      <stop offset="100%" stop-color="#ec7d8d"/>
+    </linearGradient>
+    <linearGradient id="heart-cream-192" x1="96" y1="42" x2="96" y2="152" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#fff4f6"/>
+    </linearGradient>
+    <linearGradient id="cross-rose-192" x1="96" y1="74" x2="96" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f28c9b"/>
+      <stop offset="100%" stop-color="#df6276"/>
+    </linearGradient>
+    <filter id="soft-shadow-192" x="24" y="34" width="144" height="134" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#b8485b" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <!-- Rounded Peach Milk Background -->
+  <rect x="4" y="4" width="184" height="184" rx="44" fill="url(#bg-peach-192)"/>
+  <rect x="6" y="6" width="180" height="180" rx="42" stroke="#ffffff" stroke-opacity="0.55" stroke-width="2"/>
+
+  <!-- Soft Blush Glow -->
+  <circle cx="56" cy="48" r="34" fill="#ffffff" fill-opacity="0.26"/>
+
+  <!-- Cute Rounded Heart -->
+  <g filter="url(#soft-shadow-192)">
+    <path d="M96 149C93.5 149 91.1 148.1 89.2 146.5C64.2 125.4 42 106.1 42 81.2C42 63.3 55.8 49.5 73 49.5C82.8 49.5 91.2 54.1 96 61.2C100.8 54.1 109.2 49.5 119 49.5C136.2 49.5 150 63.3 150 81.2C150 106.1 127.8 125.4 102.8 146.5C100.9 148.1 98.5 149 96 149Z" fill="url(#heart-cream-192)"/>
+  </g>
+
+  <!-- Rounded Medical Cross -->
+  <rect x="88" y="75" width="16" height="44" rx="7" fill="url(#cross-rose-192)"/>
+  <rect x="74" y="89" width="44" height="16" rx="7" fill="url(#cross-rose-192)"/>
+
+  <!-- Tiny Sparkles -->
+  <path d="M148 36L150.7 43.3L158 46L150.7 48.7L148 56L145.3 48.7L138 46L145.3 43.3L148 36Z" fill="#fffaf0"/>
+  <path d="M40 132L41.8 136.7L46.5 138.5L41.8 140.3L40 145L38.2 140.3L33.5 138.5L38.2 136.7L40 132Z" fill="#fffaf0" fill-opacity="0.9"/>
+  <circle cx="155" cy="134" r="3.5" fill="#fffaf0" fill-opacity="0.8"/>
+</svg>

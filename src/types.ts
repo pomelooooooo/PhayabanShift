@@ -1,0 +1,178 @@
+export type ViewMode = 'calendar' | 'agenda' | 'annual' | 'settings';
+
+export type ShiftColorKey = 'morning' | 'afternoon' | 'night' | 'ot' | 'off' | 'leave' | 'custom';
+
+export type ShiftIconName = 'sun' | 'cloudSun' | 'moon' | 'sparkle' | 'cup' | 'flower' | 'star' | string;
+
+export interface ShiftItem {
+  type: string;
+  colorKey?: string;
+  icon?: ShiftIconName;
+  label: string;
+  short: string;
+  start: string;
+  end: string;
+  hasTime?: boolean;
+  ward?: string;
+}
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export type DayReminderValue = 'default' | number;
+
+export interface DayRecord {
+  shifts: ShiftItem[];
+  note: string;
+  checklist: ChecklistItem[];
+  reminder?: DayReminderValue;
+}
+
+export type ScheduleMap = Record<string, DayRecord>;
+
+export interface ShiftPreset {
+  id: string;
+  colorKey: string;
+  icon: ShiftIconName;
+  label: string;
+  short: string;
+  start: string;
+  end: string;
+  hasTime: boolean;
+  builtin?: boolean;
+}
+
+export interface PayRates {
+  baseSalary: number;
+  fixedAllowance: number;
+  afternoon: number;
+  night: number;
+  ot: number;
+}
+
+export interface AvatarConfig {
+  type: 'preset' | 'gallery' | 'custom';
+  value: string;
+}
+
+export interface UserProfile {
+  name: string;
+  ward: string;
+  avatar: AvatarConfig;
+}
+
+export type BgPosition = 'top' | 'center' | 'bottom';
+
+export interface BgConfig {
+  type: 'none' | 'preset' | 'gallery' | 'image';
+  value: string;
+  position: BgPosition;
+  opacity: number;
+  blur: number;
+}
+
+export type ThemePresetId = 'peach' | 'sakura' | 'matcha' | 'lilac' | 'sky' | 'butter' | 'custom';
+
+export interface ThemeConfig {
+  preset: ThemePresetId;
+  custom: string;
+  mode: 'light' | 'dark';
+}
+
+export interface MediaGalleryItem {
+  id: string;
+  dataUrl: string;
+  createdAt: number;
+}
+
+export interface AppState {
+  profile: UserProfile;
+  schedule: ScheduleMap;
+  rates: PayRates;
+  alarmOffset: number;
+  hideIncome: boolean;
+  presets: ShiftPreset[];
+  bg: BgConfig;
+}
+
+export interface MonthStats {
+  m: number;
+  a: number;
+  n: number;
+  ot: number;
+  off: number;
+  hrs: number;
+  otHrs: number;
+  payBase: number;
+  payShift: number;
+  payOT: number;
+  payTotal: number;
+  warnDates: Set<string>;
+  warnMsgs: string[];
+}
+
+export interface AnnualMonthRow {
+  monthIndex: number;
+  name: string;
+  short: string;
+  morning: number;
+  afternoon: number;
+  night: number;
+  ot: number;
+  offLeave: number;
+  workShifts: number;
+  hrs: number;
+  otHrs: number;
+  payBase: number;
+  payShift: number;
+  payOT: number;
+  payTotal: number;
+  payGrand: number;
+  warns: number;
+}
+
+export interface AnnualStats {
+  year: number;
+  beYear: number;
+  months: AnnualMonthRow[];
+  activeMonths: number;
+  baseCountedMonths: number;
+  monthlyBaseFixed: number;
+  totalMorning: number;
+  totalAfternoon: number;
+  totalNight: number;
+  totalOT: number;
+  totalOffLeave: number;
+  totalWorkShifts: number;
+  totalHrs: number;
+  totalOtHrs: number;
+  totalPayBase: number;
+  totalPayShift: number;
+  totalPayOT: number;
+  totalPay: number;
+  totalGrandPay: number;
+  totalWarns: number;
+  busiestMonth: AnnualMonthRow | null;
+}
+
+export interface UpcomingShiftInfo {
+  offset: number;
+  dt: Date;
+  dateStr: string;
+  shift: ShiftItem;
+}
+
+export interface ParsedIcsItem {
+  dateStr: string;
+  shift: ShiftItem;
+  note: string;
+}
+
+export interface ActionResult<T = void> {
+  ok: boolean;
+  error?: string;
+  data?: T;
+}

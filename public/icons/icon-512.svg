@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg-peach-512" x1="42" y1="32" x2="470" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fff1f3"/>
+      <stop offset="52%" stop-color="#fbd2da"/>
+      <stop offset="100%" stop-color="#ec7d8d"/>
+    </linearGradient>
+    <linearGradient id="heart-cream-512" x1="256" y1="112" x2="256" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#fff4f6"/>
+    </linearGradient>
+    <linearGradient id="cross-rose-512" x1="256" y1="196" x2="256" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f28c9b"/>
+      <stop offset="100%" stop-color="#df6276"/>
+    </linearGradient>
+    <filter id="soft-shadow-512" x="72" y="96" width="368" height="352" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="16" stdDeviation="16" flood-color="#b8485b" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <!-- Rounded Peach Milk Background -->
+  <rect x="10" y="10" width="492" height="492" rx="118" fill="url(#bg-peach-512)"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" stroke="#ffffff" stroke-opacity="0.55" stroke-width="5"/>
+
+  <!-- Soft Blush Glow -->
+  <circle cx="150" cy="128" r="92" fill="#ffffff" fill-opacity="0.26"/>
+
+  <!-- Cute Rounded Heart -->
+  <g filter="url(#soft-shadow-512)">
+    <path d="M256 398C249.4 398 243 395.6 238 391.2C171.2 334.8 112 283.2 112 216.6C112 168.8 148.8 132 194.6 132C220.8 132 243.2 144.2 256 163.2C268.8 144.2 291.2 132 317.4 132C363.2 132 400 168.8 400 216.6C400 283.2 340.8 334.8 274 391.2C269 395.6 262.6 398 256 398Z" fill="url(#heart-cream-512)"/>
+  </g>
+
+  <!-- Rounded Medical Cross -->
+  <rect x="234" y="200" width="44" height="118" rx="19" fill="url(#cross-rose-512)"/>
+  <rect x="197" y="237" width="118" height="44" rx="19" fill="url(#cross-rose-512)"/>
+
+  <!-- Tiny Sparkles -->
+  <path d="M394 96L401.2 115.4L420.6 122.6L401.2 129.8L394 149.2L386.8 129.8L367.4 122.6L386.8 115.4L394 96Z" fill="#fffaf0"/>
+  <path d="M108 352L112.8 364.6L125.4 369.4L112.8 374.2L108 386.8L103.2 374.2L90.6 369.4L103.2 364.6L108 352Z" fill="#fffaf0" fill-opacity="0.9"/>
+  <circle cx="412" cy="358" r="9.5" fill="#fffaf0" fill-opacity="0.8"/>
+</svg>

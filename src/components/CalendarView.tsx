@@ -1,0 +1,375 @@
+import React, { useEffect, useMemo, useRef } from 'react';
+import {
+  AlertTriangle,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  Eraser,
+  MousePointerClick,
+  StickyNote,
+  Trash2,
+} from 'lucide-react';
+import type {
+  BgConfig,
+  MediaGalleryItem,
+  MonthStats,
+  ScheduleMap,
+  ShiftPreset,
+} from '../types';
+import { BG_POS_MAP, BG_PRESETS } from '../data/themes';
+import {
+  calcDayHours,
+  fmtH,
+  getDayRecord,
+  THAI_DAYS,
+  THAI_MONTHS,
+  toDateStr,
+} from '../utils/schedule';
+import { ShiftIcon } from './ShiftIcon';
+
+export interface CalendarViewProps {
+  year: number;
+  month: number;
+  schedule: ScheduleMap;
+  presets: ShiftPreset[];
+  stats: MonthStats;
+  bg: BgConfig;
+  wallpaperGallery: MediaGalleryItem[];
+  activeBrush: string;
+  onBrushChange: (brush: string) => void;
+  onPrevMonth: () => void;
+  onNextMonth: () => void;
+  onGoToday: () => void;
+  onClearMonth: () => void;
+  onOpenDay: (dateStr: string) => void;
+  onPaintDay: (dateStr: string, brush: string) => void;
+}
+
+export function resolveBgLayerStyle(
+  bg: BgConfig,
+  wallpaperGallery: MediaGalleryItem[]
+): React.CSSProperties | null {
+  if (!bg || bg.type === 'none' || !bg.value) return null;
+
+  let backgroundImage = '';
+  if (bg.type === 'preset') {
+    backgroundImage = BG_PRESETS[bg.value] || '';
+  } else if (bg.type === 'gallery') {
+    const found = wallpaperGallery.find((item) => item.id === bg.value);
+    if (found?.dataUrl) {
+      backgroundImage = `url("${found.dataUrl}")`;
+    }
+  } else if (bg.type === 'image') {
+    backgroundImage = `url("${bg.value}")`;
+  }
+
+  if (!backgroundImage) return null;
+
+  const blurPx = Number(bg.blur) || 0;
+  const rawOpacity = Number.isFinite(bg.opacity)
+    ? bg.opacity > 1
+      ? bg.opacity / 100
+      : bg.opacity
+    : 0.35;
+  const opacity = Math.max(0.05, Math.min(1, rawOpacity));
+
+  return {
+    backgroundImage,
+    backgroundPosition: BG_POS_MAP[bg.position] || 'center center',
+    backgroundSize: 'cover',
+    backgroundRepeat: 'no-repeat',
+    opacity,
+    filter: blurPx > 0 ? `blur(${blurPx}px)` : undefined,
+    transform: blurPx > 0 ? 'scale(1.04)' : undefined,
+  };
+}
+
+export const CalendarView: React.FC<CalendarViewProps> = ({
+  year,
+  month,
+  schedule,
+  presets,
+  stats,
+  bg,
+  wallpaperGallery,
+  activeBrush,
+  onBrushChange,
+  onPrevMonth,
+  onNextMonth,
+  onGoToday,
+  onClearMonth,
+  onOpenDay,
+  onPaintDay,
+}) => {
+  const isPaintingRef = useRef(false);
+  const lastPaintedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const stopPainting = () => {
+      isPaintingRef.current = false;
+      lastPaintedRef.current = null;
+    };
+    window.addEventListener('pointerup', stopPainting);
+    window.addEventListener('pointercancel', stopPainting);
+    return () => {
+      window.removeEventListener('pointerup', stopPainting);
+      window.removeEventListener('pointercancel', stopPainting);
+    };
+  }, []);
+
+  const todayStr = useMemo(() => {
+    const now = new Date();
+    return toDateStr(now.getFullYear(), now.getMonth(), now.getDate());
+  }, []);
+
+  const bgStyle = useMemo(
+    () => resolveBgLayerStyle(bg, wallpaperGallery),
+    [bg, wallpaperGallery]
+  );
+
+  const calendarCells = useMemo(() => {
+    const firstDow = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: Array<{ day: number | null; dateStr: string | null; dow: number }> = [];
+
+    for (let i = 0; i < firstDow; i++) {
+      cells.push({ day: null, dateStr: null, dow: i });
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dow = (firstDow + d - 1) % 7;
+      cells.push({ day: d, dateStr: toDateStr(year, month, d), dow });
+    }
+    const rem = cells.length % 7;
+    if (rem !== 0) {
+      for (let i = rem; i < 7; i++) {
+        cells.push({ day: null, dateStr: null, dow: i });
+      }
+    }
+    return cells;
+  }, [year, month]);
+
+  const handleCellPointerDown = (e: React.PointerEvent, dateStr: string) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (activeBrush === 'select') return;
+    e.preventDefault();
+    isPaintingRef.current = true;
+    lastPaintedRef.current = dateStr;
+    onPaintDay(dateStr, activeBrush);
+  };
+
+  const handleCellPointerEnter = (dateStr: string) => {
+    if (!isPaintingRef.current || activeBrush === 'select') return;
+    if (lastPaintedRef.current === dateStr) return;
+    lastPaintedRef.current = dateStr;
+    onPaintDay(dateStr, activeBrush);
+  };
+
+  const handleCellClick = (dateStr: string) => {
+    if (activeBrush === 'select') {
+      onOpenDay(dateStr);
+    }
+  };
+
+  const handleCellKeyDown = (e: React.KeyboardEvent, dateStr: string) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (activeBrush === 'select') {
+        onOpenDay(dateStr);
+      } else {
+        onPaintDay(dateStr, activeBrush);
+      }
+    }
+  };
+
+  return (
+    <section className={`cal-card glass-card ${bgStyle ? 'has-bg' : ''}`} aria-label="ปฏิทินตารางเวรรายเดือน">
+      {bgStyle && <div className="cal-bg-layer" style={bgStyle} aria-hidden="true" />}
+
+      <div className="cal-inner">
+        <div className="cal-topbar">
+          <div className="cal-nav-group">
+            <button
+              type="button"
+              className="btn-icon cal-nav-btn"
+              onClick={onPrevMonth}
+              aria-label="เดือนก่อนหน้า"
+              title="เดือนก่อนหน้า"
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <h2 className="cal-month-title">
+              {THAI_MONTHS[month]} {year + 543}
+            </h2>
+            <button
+              type="button"
+              className="btn-icon cal-nav-btn"
+              onClick={onNextMonth}
+              aria-label="เดือนถัดไป"
+              title="เดือนถัดไป"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+
+          <div className="cal-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onGoToday}>
+              วันนี้
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm btn-danger-soft"
+              onClick={onClearMonth}
+              title="ล้างตารางเวรเดือนนี้"
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>ล้างเดือนนี้</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="paint-toolbar-wrap">
+          <div className="paint-toolbar" role="toolbar" aria-label="แถบเครื่องมือแต้มเวรด่วน">
+            <button
+              type="button"
+              className={`paint-chip ${activeBrush === 'select' ? 'active' : ''}`}
+              onClick={() => onBrushChange('select')}
+            >
+              <MousePointerClick size={14} aria-hidden="true" />
+              <span>เลือก / แก้เวลา</span>
+            </button>
+
+            {presets.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`paint-chip s-${p.colorKey || 'custom'} ${activeBrush === p.id ? 'active' : ''}`}
+                onClick={() => onBrushChange(p.id)}
+              >
+                <ShiftIcon name={p.icon} size={14} />
+                <span>{p.label}</span>
+              </button>
+            ))}
+
+            <button
+              type="button"
+              className={`paint-chip paint-chip-erase ${activeBrush === 'erase' ? 'active' : ''}`}
+              onClick={() => onBrushChange('erase')}
+            >
+              <Eraser size={14} aria-hidden="true" />
+              <span>ลบ</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="cal-weekdays" role="row">
+          {THAI_DAYS.map((dayName, idx) => (
+            <div
+              key={dayName}
+              role="columnheader"
+              className={`cal-weekday ${idx === 0 || idx === 6 ? 'is-weekend' : ''}`}
+            >
+              {dayName}
+            </div>
+          ))}
+        </div>
+
+        <div
+          className={`cal-grid ${activeBrush !== 'select' ? 'is-brush-mode' : ''}`}
+          role="grid"
+          aria-label={`ตารางเวรเดือน ${THAI_MONTHS[month]} ${year + 543}`}
+        >
+          {calendarCells.map((cell, idx) => {
+            if (!cell.day || !cell.dateStr) {
+              return <div key={`empty-${idx}`} className="cal-cell is-empty" aria-hidden="true" />;
+            }
+
+            const ds = cell.dateStr;
+            const rec = getDayRecord(schedule, ds);
+            const dh = calcDayHours(rec);
+            const isToday = ds === todayStr;
+            const isWeekend = cell.dow === 0 || cell.dow === 6;
+            const hasWarn = stats.warnDates.has(ds);
+            const checkTotal = rec.checklist.length;
+            const checkDone = rec.checklist.filter((c) => c.done).length;
+            const hasNote = Boolean(rec.note && rec.note.trim());
+
+            return (
+              <div
+                key={ds}
+                role="gridcell"
+                tabIndex={0}
+                className={[
+                  'cal-cell',
+                  isToday ? 'is-today' : '',
+                  isWeekend ? 'is-weekend' : '',
+                  hasWarn ? 'has-warn' : '',
+                  rec.shifts.length > 0 ? 'has-shifts' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                onPointerDown={(e) => handleCellPointerDown(e, ds)}
+                onPointerEnter={() => handleCellPointerEnter(ds)}
+                onClick={() => handleCellClick(ds)}
+                onDoubleClick={() => onOpenDay(ds)}
+                onKeyDown={(e) => handleCellKeyDown(e, ds)}
+                aria-label={`วันที่ ${cell.day} ${THAI_MONTHS[month]} ${
+                  rec.shifts.length ? rec.shifts.map((s) => s.label).join(', ') : 'ว่าง'
+                }`}
+              >
+                <div className="cal-cell-head">
+                  <span className={`cal-day-num ${isToday ? 'today-badge' : ''}`}>
+                    {cell.day}
+                  </span>
+                  <div className="cal-cell-badges">
+                    {hasWarn && (
+                      <span className="cal-warn-dot" title="พักน้อยกว่า 8 ชม. หรือทำงานเกิน 16 ชม.">
+                        <AlertTriangle size={12} aria-hidden="true" />
+                      </span>
+                    )}
+                    {dh > 0 && <span className="cal-hrs-badge">{fmtH(dh)}ช.</span>}
+                  </div>
+                </div>
+
+                <div className="cal-shifts">
+                  {rec.shifts.map((s, sIdx) => (
+                    <div
+                      key={`${s.type}-${sIdx}`}
+                      className={`shift-pill s-${s.colorKey || 'custom'}`}
+                      title={`${s.label}${s.start && s.end ? ` (${s.start}–${s.end})` : ''}${s.ward ? ` · ${s.ward}` : ''}`}
+                    >
+                      <ShiftIcon name={s.icon} size={11} className="shift-pill-ico" />
+                      <span className="shift-pill-label">{s.label}</span>
+                      <span className="shift-pill-short">{s.short}</span>
+                      {s.start && <span className="shift-pill-time">{s.start}</span>}
+                    </div>
+                  ))}
+                </div>
+
+                {(hasNote || checkTotal > 0) && (
+                  <div className="cal-cell-foot">
+                    {hasNote && (
+                      <span className="cal-meta-pill" title={rec.note}>
+                        <StickyNote size={10} aria-hidden="true" />
+                      </span>
+                    )}
+                    {checkTotal > 0 && (
+                      <span
+                        className={`cal-meta-pill ${checkDone === checkTotal ? 'is-done' : ''}`}
+                        title={`เช็กลิสต์เสร็จ ${checkDone}/${checkTotal}`}
+                      >
+                        <CheckSquare size={10} aria-hidden="true" />
+                        <span>
+                          {checkDone}/{checkTotal}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+};
