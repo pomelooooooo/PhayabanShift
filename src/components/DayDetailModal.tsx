@@ -262,7 +262,7 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
           </button>
         </div>
 
-        <div className="modal-body">
+        <div key={dateStr} className="modal-body">
           {/* Quick-add shift chips */}
           <div className="modal-section">
             <div className="modal-section-label">เพิ่มเวรด่วน</div>
@@ -298,7 +298,7 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
                   const sHrs = calcShiftHours(s);
                   const hasTime = s.hasTime !== false && s.type !== 'off' && s.type !== 'leave';
                   return (
-                    <div key={`${s.type}-${idx}`} className="shift-edit-card">
+                    <div key={`${s.type}-${idx}`} className="shift-edit-card shift-row-enter">
                       <div className="shift-edit-top">
                         <span className={`shift-badge s-${s.colorKey || 'custom'}`}>
                           <ShiftIcon name={s.icon} size={13} />
@@ -435,7 +435,7 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
             {checklist.length > 0 && (
               <ul className="checklist-list">
                 {checklist.map((item) => (
-                  <li key={item.id} className={`checklist-item ${item.done ? 'is-done' : ''}`}>
+                  <li key={item.id} className={`checklist-item cl-item-enter ${item.done ? 'is-done' : ''}`}>
                     <button
                       type="button"
                       className="checklist-toggle"

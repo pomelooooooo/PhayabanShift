@@ -53,6 +53,7 @@ import { DayDetailModal } from './components/DayDetailModal';
 import { PatternModal } from './components/PatternModal';
 import { AnnualView } from './components/AnnualView';
 import { SettingsView } from './components/SettingsView';
+import { LoadingSplash } from './components/LoadingSplash';
 
 const MAX_UNDO = 30;
 
@@ -67,6 +68,7 @@ export default function App() {
   const [view, setView] = useState<ViewMode>('calendar');
   const [year, setYear] = useState<number>(now.getFullYear());
   const [month, setMonth] = useState<number>(now.getMonth());
+  const [monthDir, setMonthDir] = useState<'next' | 'prev' | 'none'>('none');
   const [annualYear, setAnnualYear] = useState<number>(now.getFullYear());
 
   const [activeBrush, setActiveBrush] = useState<string>('select');
@@ -76,6 +78,8 @@ export default function App() {
   const [undoStack, setUndoStack] = useState<ScheduleMap[]>([]);
   const [wallpaperGallery, setWallpaperGallery] = useState<MediaGalleryItem[]>([]);
   const [avatarGallery, setAvatarGallery] = useState<MediaGalleryItem[]>([]);
+  const [appReady, setAppReady] = useState<boolean>(false);
+  const [showSplash, setShowSplash] = useState<boolean>(true);
 
   const [online, setOnline] = useState<boolean>(() => checkIsOnline());
   const [installReady, setInstallReady] = useState<boolean>(false);
@@ -115,18 +119,26 @@ export default function App() {
     setNotifStatusText(res.message || '');
   }, [state]);
 
-  // Load IndexedDB media galleries on mount
+  // Load IndexedDB media galleries + fonts on mount and signal splash readiness
   useEffect(() => {
     let active = true;
-    Promise.all([MediaDB.wallpapers.getAll(), MediaDB.avatars.getAll()])
-      .then(([wallpapers, avatars]) => {
-        if (!active) return;
-        setWallpaperGallery(wallpapers);
-        setAvatarGallery(avatars);
-      })
-      .catch(() => {
-        // Ignore IDB load failures
-      });
+    const mediaTask = Promise.allSettled([MediaDB.wallpapers.getAll(), MediaDB.avatars.getAll()]);
+    const fontTask =
+      typeof document !== 'undefined' && document.fonts?.ready
+        ? document.fonts.ready.catch(() => undefined)
+        : Promise.resolve();
+
+    Promise.all([mediaTask, fontTask]).then(([results]) => {
+      if (!active) return;
+      const [wallpapersRes, avatarsRes] = results;
+      if (wallpapersRes.status === 'fulfilled') {
+        setWallpaperGallery(wallpapersRes.value);
+      }
+      if (avatarsRes.status === 'fulfilled') {
+        setAvatarGallery(avatarsRes.value);
+      }
+      setAppReady(true);
+    });
     return () => {
       active = false;
     };
@@ -203,6 +215,7 @@ export default function App() {
 
   // Month navigation
   const handlePrevMonth = () => {
+    setMonthDir('prev');
     if (month === 0) {
       setYear((y) => y - 1);
       setMonth(11);
@@ -212,6 +225,7 @@ export default function App() {
   };
 
   const handleNextMonth = () => {
+    setMonthDir('next');
     if (month === 11) {
       setYear((y) => y + 1);
       setMonth(0);
@@ -222,6 +236,9 @@ export default function App() {
 
   const handleGoToday = () => {
     const t = new Date();
+    const targetKey = t.getFullYear() * 12 + t.getMonth();
+    const currentKey = year * 12 + month;
+    setMonthDir(targetKey > currentKey ? 'next' : targetKey < currentKey ? 'prev' : 'none');
     setYear(t.getFullYear());
     setMonth(t.getMonth());
     showToast(`ไปที่เดือน${THAI_MONTHS[t.getMonth()]} ${t.getFullYear() + 543}`);
@@ -627,7 +644,16 @@ export default function App() {
   const isFullWidthView = view === 'annual' || view === 'settings';
 
   return (
-    <div className="app-shell">
+    <>
+      {showSplash && (
+        <LoadingSplash
+          appReady={appReady}
+          profileAvatar={state.profile.avatar}
+          avatarGallery={avatarGallery}
+          onDone={() => setShowSplash(false)}
+        />
+      )}
+      <div className="app-shell">
       <HeaderNav
         view={view}
         onViewChange={setView}
@@ -650,11 +676,12 @@ export default function App() {
 
       <main className={`main-layout${isFullWidthView ? ' full-mode' : ''}`}>
         {view === 'calendar' && (
-          <>
-            <div className="primary-col">
+          <React.Fragment key="view-calendar">
+            <div className="primary-col view-enter">
               <CalendarView
                 year={year}
                 month={month}
+                monthDir={monthDir}
                 schedule={state.schedule}
                 presets={state.presets}
                 stats={monthStats}
@@ -671,7 +698,7 @@ export default function App() {
               />
             </div>
 
-            <div className="side-col">
+            <div className="side-col view-enter">
               <SidePanel
                 year={year}
                 month={month}
@@ -695,15 +722,16 @@ export default function App() {
                 onOpenDay={(ds) => setDayModalDate(ds)}
               />
             </div>
-          </>
+          </React.Fragment>
         )}
 
         {view === 'agenda' && (
-          <>
-            <div className="primary-col">
+          <React.Fragment key="view-agenda">
+            <div className="primary-col view-enter">
               <AgendaView
                 year={year}
                 month={month}
+                monthDir={monthDir}
                 schedule={state.schedule}
                 stats={monthStats}
                 bg={state.bg}
@@ -716,7 +744,7 @@ export default function App() {
               />
             </div>
 
-            <div className="side-col">
+            <div className="side-col view-enter">
               <SidePanel
                 year={year}
                 month={month}
@@ -740,11 +768,12 @@ export default function App() {
                 onOpenDay={(ds) => setDayModalDate(ds)}
               />
             </div>
-          </>
+          </React.Fragment>
         )}
 
         {view === 'annual' && (
-          <AnnualView
+          <div key="view-annual" className="view-enter" style={{ width: '100%' }}>
+            <AnnualView
             year={annualYear}
             onYearChange={setAnnualYear}
             schedule={state.schedule}
@@ -756,13 +785,16 @@ export default function App() {
             onJumpToMonth={(targetYear, targetMonth) => {
               setYear(targetYear);
               setMonth(targetMonth);
+              setMonthDir('none');
               setView('calendar');
             }}
           />
+          </div>
         )}
 
         {view === 'settings' && (
-          <SettingsView
+          <div key="view-settings" className="view-enter" style={{ width: '100%' }}>
+            <SettingsView
             year={year}
             month={month}
             presets={state.presets}
@@ -796,6 +828,7 @@ export default function App() {
             onImportBackup={handleImportBackup}
             backupStatus={backupStatus}
           />
+          </div>
         )}
       </main>
 
@@ -834,10 +867,11 @@ export default function App() {
 
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="toast" role="status" aria-live="polite">
+        <div key={toastMsg} className="toast" role="status" aria-live="polite">
           {toastMsg}
         </div>
       )}
     </div>
+    </>
   );
 }

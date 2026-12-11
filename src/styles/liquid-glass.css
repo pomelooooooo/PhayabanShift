@@ -2941,13 +2941,26 @@ textarea:focus-visible {
     padding-bottom: calc(84px + env(safe-area-inset-bottom));
   }
 
+  /* Soft top status-bar scrim so scrolled content fades smoothly above the floating topbar */
+  .app-shell::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(env(safe-area-inset-top) + 22px);
+    z-index: 35;
+    pointer-events: none;
+    background: linear-gradient(to bottom, var(--bg) 45%, transparent 100%);
+  }
+
   /* ::before blur on .topbar so position:fixed bottom .segmented works natively! */
   .topbar {
     position: sticky;
-    top: max(6px, env(safe-area-inset-top));
-    margin: 6px 10px 0;
-    padding: 8px 10px;
-    border-radius: 18px;
+    top: calc(env(safe-area-inset-top) + 12px);
+    margin: 14px 12px 0;
+    padding: 9px 12px;
+    border-radius: 20px;
     gap: 6px;
     flex-wrap: nowrap;
     background: transparent;
@@ -3044,16 +3057,16 @@ textarea:focus-visible {
   /* Viewport-safe Theme Popover */
   .popover {
     position: fixed;
-    top: calc(64px + env(safe-area-inset-top));
-    right: 10px;
+    top: calc(78px + env(safe-area-inset-top));
+    right: 12px;
     left: auto;
-    width: min(290px, calc(100vw - 20px));
+    width: min(290px, calc(100vw - 24px));
   }
 
   /* Main Layout */
   .main-layout {
     grid-template-columns: minmax(0, 1fr);
-    padding: 10px 10px 24px;
+    padding: 12px 12px 24px;
     gap: 12px;
   }
   .side-col {
@@ -4639,5 +4652,315 @@ textarea:focus-visible {
   .cal-cell {
     min-height: 60px;
     padding: 3px;
+  }
+}
+
+/* ==========================================================================
+   Pro Zero-Text Loading Splash & Circular Portal Reveal (All-Device Safe)
+   ========================================================================== */
+.loading-splash {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: max(16px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  /* Pure multi-layer radial gradients on --bg (zero blur/fixed-attachment Safari glitches) */
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(circle at 18% 18%, var(--aurora-1) 0%, transparent 52%),
+    radial-gradient(circle at 84% 82%, var(--aurora-2) 0%, transparent 54%),
+    radial-gradient(circle at 52% 46%, var(--aurora-3) 0%, transparent 62%);
+  color: var(--text);
+  overflow: hidden;
+  isolation: isolate;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+
+.splash-app-loader {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.splash-loader-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.splash-app-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 2.5px solid rgba(255, 255, 255, 0.92);
+  background: var(--surface);
+  box-shadow:
+    0 12px 28px -8px var(--accent-ring),
+    0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.splash-app-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.splash-arc-stage {
+  position: relative;
+  padding-top: 24px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  max-width: 100%;
+}
+
+.splash-arc-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.splash-av-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  --av-size: 52px;
+  --av-jump: -22px;
+}
+
+.splash-av-slot + .splash-av-slot {
+  margin-left: -7px;
+}
+
+.splash-slot-0,
+.splash-slot-5 {
+  --av-size: 52px;
+}
+
+.splash-slot-1,
+.splash-slot-4 {
+  --av-size: 62px;
+}
+
+.splash-slot-2 {
+  --av-size: 74px;
+}
+
+.splash-slot-3 {
+  --av-size: 72px;
+}
+
+.splash-av-medallion {
+  position: relative;
+  width: var(--av-size);
+  height: var(--av-size);
+  border-radius: 9999px;
+  overflow: hidden;
+  border: 2.5px solid rgba(255, 255, 255, 0.94);
+  box-shadow:
+    0 10px 22px -6px var(--splash-glow, rgba(236, 125, 141, 0.45)),
+    0 2px 6px rgba(0, 0, 0, 0.08),
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.9);
+}
+
+.splash-av-medallion img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.splash-av-shadow {
+  width: calc(var(--av-size) * 0.62);
+  height: 5px;
+  margin-top: 7px;
+  border-radius: 9999px;
+  background: rgba(36, 24, 34, 0.28);
+  filter: blur(2.5px);
+}
+
+:root[data-mode="dark"] .splash-av-shadow {
+  background: rgba(0, 0, 0, 0.48);
+}
+
+.splash-spark {
+  position: absolute;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.splash-spark-left {
+  top: 2px;
+  left: 14%;
+  width: 16px;
+  height: 16px;
+  --splash-spark-delay: 90ms;
+}
+
+.splash-spark-center {
+  top: -6px;
+  left: 50%;
+  margin-left: -7px;
+  width: 14px;
+  height: 14px;
+  --splash-spark-delay: 310ms;
+}
+
+.splash-spark-right {
+  top: 2px;
+  right: 14%;
+  width: 16px;
+  height: 16px;
+  --splash-spark-delay: 530ms;
+}
+
+.splash-portal-outer,
+.splash-portal-inner {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 150vmax;
+  height: 150vmax;
+  aspect-ratio: 1 / 1;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 910;
+  transform: translate(-50%, -50%) scale(0.02);
+}
+
+.splash-portal-outer {
+  border: 6px solid var(--accent);
+}
+
+.splash-portal-inner {
+  border: 2.5px solid rgba(255, 255, 255, 0.88);
+}
+
+/* Mobile (<= 640px) */
+@media (max-width: 640px) {
+  .loading-splash {
+    gap: 22px;
+  }
+  .splash-app-loader {
+    width: 76px;
+    height: 76px;
+  }
+  .splash-app-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+  }
+  .splash-av-slot {
+    --av-jump: -18px;
+  }
+  .splash-av-slot + .splash-av-slot {
+    margin-left: -7px;
+  }
+  .splash-slot-0,
+  .splash-slot-5 {
+    --av-size: 44px;
+  }
+  .splash-slot-1,
+  .splash-slot-4 {
+    --av-size: 52px;
+  }
+  .splash-slot-2 {
+    --av-size: 62px;
+  }
+  .splash-slot-3 {
+    --av-size: 60px;
+  }
+}
+
+/* Extra-small phones (<= 380px) */
+@media (max-width: 380px) {
+  .loading-splash {
+    gap: 18px;
+  }
+  .splash-app-loader {
+    width: 66px;
+    height: 66px;
+  }
+  .splash-app-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+  }
+  .splash-av-slot {
+    --av-jump: -14px;
+  }
+  .splash-av-slot + .splash-av-slot {
+    margin-left: -7px;
+  }
+  .splash-slot-0,
+  .splash-slot-5 {
+    --av-size: 36px;
+  }
+  .splash-slot-1,
+  .splash-slot-4 {
+    --av-size: 44px;
+  }
+  .splash-slot-2 {
+    --av-size: 52px;
+  }
+  .splash-slot-3 {
+    --av-size: 50px;
+  }
+}
+
+/* Landscape phones (max-height: 480px) */
+@media (max-height: 480px) {
+  .loading-splash {
+    gap: 12px;
+  }
+  .splash-app-loader {
+    width: 60px;
+    height: 60px;
+  }
+  .splash-app-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+  }
+  .splash-arc-stage {
+    padding-top: 16px;
+  }
+  .splash-av-slot {
+    --av-jump: -12px;
+  }
+  .splash-slot-0,
+  .splash-slot-5 {
+    --av-size: 38px;
+  }
+  .splash-slot-1,
+  .splash-slot-4 {
+    --av-size: 46px;
+  }
+  .splash-slot-2 {
+    --av-size: 54px;
+  }
+  .splash-slot-3 {
+    --av-size: 52px;
   }
 }

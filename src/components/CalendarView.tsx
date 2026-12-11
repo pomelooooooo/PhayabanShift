@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckSquare,
@@ -30,6 +30,7 @@ import { ShiftIcon } from './ShiftIcon';
 export interface CalendarViewProps {
   year: number;
   month: number;
+  monthDir?: 'next' | 'prev' | 'none';
   schedule: ScheduleMap;
   presets: ShiftPreset[];
   stats: MonthStats;
@@ -87,6 +88,7 @@ export function resolveBgLayerStyle(
 export const CalendarView: React.FC<CalendarViewProps> = ({
   year,
   month,
+  monthDir = 'none',
   schedule,
   presets,
   stats,
@@ -103,6 +105,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 }) => {
   const isPaintingRef = useRef(false);
   const lastPaintedRef = useRef<string | null>(null);
+  const [recentPaintedDate, setRecentPaintedDate] = useState<string | null>(null);
+  const paintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerPaintPop = (dateStr: string) => {
+    setRecentPaintedDate(dateStr);
+    if (paintTimerRef.current) clearTimeout(paintTimerRef.current);
+    paintTimerRef.current = setTimeout(() => {
+      setRecentPaintedDate(null);
+      paintTimerRef.current = null;
+    }, 360);
+  };
 
   useEffect(() => {
     const stopPainting = () => {
@@ -114,6 +127,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     return () => {
       window.removeEventListener('pointerup', stopPainting);
       window.removeEventListener('pointercancel', stopPainting);
+      if (paintTimerRef.current) clearTimeout(paintTimerRef.current);
     };
   }, []);
 
@@ -154,6 +168,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     e.preventDefault();
     isPaintingRef.current = true;
     lastPaintedRef.current = dateStr;
+    triggerPaintPop(dateStr);
     onPaintDay(dateStr, activeBrush);
   };
 
@@ -161,6 +176,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     if (!isPaintingRef.current || activeBrush === 'select') return;
     if (lastPaintedRef.current === dateStr) return;
     lastPaintedRef.current = dateStr;
+    triggerPaintPop(dateStr);
     onPaintDay(dateStr, activeBrush);
   };
 
@@ -176,6 +192,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       if (activeBrush === 'select') {
         onOpenDay(dateStr);
       } else {
+        triggerPaintPop(dateStr);
         onPaintDay(dateStr, activeBrush);
       }
     }
@@ -274,7 +291,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
 
         <div
-          className={`cal-grid ${activeBrush !== 'select' ? 'is-brush-mode' : ''}`}
+          key={`${year}-${month}`}
+          className={`cal-grid ${activeBrush !== 'select' ? 'is-brush-mode' : ''} ${monthDir === 'next' ? 'cal-slide-next' : monthDir === 'prev' ? 'cal-slide-prev' : ''}`}
           role="grid"
           aria-label={`ตารางเวรเดือน ${THAI_MONTHS[month]} ${year + 543}`}
         >
@@ -304,6 +322,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   isWeekend ? 'is-weekend' : '',
                   hasWarn ? 'has-warn' : '',
                   rec.shifts.length > 0 ? 'has-shifts' : '',
+                  recentPaintedDate === ds ? 'just-painted' : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}

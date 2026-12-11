@@ -1,0 +1,431 @@
+/* =========================================
+   PhayabanShift — iOS 26 Pastel Liquid Glass Motion System
+   GPU-accelerated 60fps animations + prefers-reduced-motion
+   ========================================= */
+
+:root {
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 1. View & Tab Switching */
+@keyframes viewFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.view-enter {
+  animation: viewFadeSlide 260ms var(--ease-out-expo) both;
+}
+
+/* 2. Month & Day Directional Slide */
+@keyframes calSlideFromRight {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes calSlideFromLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.cal-slide-next {
+  animation: calSlideFromRight 240ms var(--ease-out-expo) both;
+}
+
+.cal-slide-prev {
+  animation: calSlideFromLeft 240ms var(--ease-out-expo) both;
+}
+
+/* 3. Calendar Quick-Paint Pop & Ripple */
+@keyframes shiftStampPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) translateY(3px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06) translateY(-1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes cellPaintRipple {
+  0% {
+    box-shadow: 0 0 0 0 var(--accent-ring), inset 0 0 0 1.5px var(--accent);
+    transform: scale(0.97);
+  }
+  55% {
+    box-shadow: 0 0 0 6px transparent, inset 0 0 0 1.5px var(--accent);
+    transform: scale(1.02);
+  }
+  100% {
+    box-shadow: 0 0 0 10px transparent, inset 0 0 0 0 transparent;
+    transform: scale(1);
+  }
+}
+
+.cal-cell.just-painted {
+  animation: cellPaintRipple 360ms var(--ease-out-expo);
+}
+
+.cal-cell.just-painted .cal-pill {
+  animation: shiftStampPop 260ms var(--ease-spring) both;
+}
+
+/* Subtle Today Breathing Glow */
+@keyframes todayBreath {
+  0%, 100% {
+    box-shadow: 0 2px 8px var(--accent-ring);
+  }
+  50% {
+    box-shadow: 0 4px 14px var(--accent-ring);
+  }
+}
+
+.cal-day-num.today {
+  animation: todayBreath 3.2s ease-in-out infinite;
+}
+
+/* 4. Agenda & Annual Staggered Entrances */
+@keyframes itemFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.agenda-item-anim {
+  animation: itemFadeSlideUp 240ms var(--ease-out-expo) both;
+  animation-delay: calc(min(var(--stagger-i, 0), 10) * 26ms);
+}
+
+.annual-kpi-card {
+  animation: itemFadeSlideUp 280ms var(--ease-out-expo) both;
+}
+.annual-kpi-card:nth-child(1) { animation-delay: 0ms; }
+.annual-kpi-card:nth-child(2) { animation-delay: 45ms; }
+.annual-kpi-card:nth-child(3) { animation-delay: 90ms; }
+.annual-kpi-card:nth-child(4) { animation-delay: 135ms; }
+
+@keyframes barGrowUp {
+  from {
+    opacity: 0.25;
+    transform: scaleY(0.08);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.annual-bar-fill {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: barGrowUp 460ms var(--ease-out-expo) both;
+  animation-delay: calc(var(--bar-i, 0) * 32ms);
+}
+
+/* 5. Modals, Bottom Sheets & Popovers */
+@keyframes backdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalSpringIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(44px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes popoverSpringIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.modal-backdrop {
+  animation: backdropFadeIn 180ms ease-out both;
+}
+
+.modal-sheet {
+  animation: modalSpringIn 240ms var(--ease-spring) both;
+}
+
+@media (max-width: 768px) {
+  .modal-sheet {
+    animation: sheetSlideUp 260ms var(--ease-out-expo) both;
+  }
+}
+
+.popover-anim {
+  transform-origin: top right;
+  animation: popoverSpringIn 180ms var(--ease-spring) both;
+}
+
+/* 6. Day Modal Shift Rows & Checklist Micro-interactions */
+@keyframes checkBounce {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.24); }
+  75% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+.shift-row-enter {
+  animation: itemFadeSlideUp 200ms var(--ease-out-expo) both;
+}
+
+.cl-item-enter {
+  animation: itemFadeSlideUp 200ms var(--ease-out-expo) both;
+}
+
+.checklist-item.is-done .checklist-box {
+  animation: checkBounce 280ms var(--ease-spring);
+}
+
+.checklist-text {
+  transition: color 180ms ease, opacity 180ms ease;
+}
+
+/* 7. Avatar & Toast Spring */
+@keyframes avatarPop {
+  0% { transform: scale(0.84); }
+  65% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+.avatar-anim {
+  animation: avatarPop 300ms var(--ease-spring);
+}
+
+@keyframes toastSpringIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 16px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.toast {
+  animation: toastSpringIn 240ms var(--ease-spring) both;
+}
+
+/* 8. Tactile Press Feedback Across All Interactive Controls */
+.btn:active:not(:disabled),
+.btn-primary:active:not(:disabled),
+.btn-ghost:active:not(:disabled),
+.btn-icon:active:not(:disabled),
+.icon-btn:active:not(:disabled),
+.paint-chip:active:not(:disabled),
+.quick-chip:active:not(:disabled),
+.seg-btn:active:not(:disabled),
+.theme-btn:active:not(:disabled),
+.tp-trigger:active:not(:disabled),
+.tp-opt:active:not(:disabled),
+.tp-quick-chip:active:not(:disabled),
+.avatar-preset-btn:active:not(:disabled),
+.cal-cell:not(.is-empty):active,
+.agenda-item:active {
+  transform: scale(0.96);
+  transition-duration: 90ms;
+}
+
+/* 9. Loading Splash & Circular Portal Reveal */
+@property --splash-hole {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 0vmax;
+}
+
+@keyframes splashIconBreath {
+  0%, 100% { transform: scale(1); }
+  45% { transform: scale(1.06); }
+}
+
+.splash-app-icon {
+  animation: splashIconBreath 1.1s var(--ease-spring) infinite;
+}
+
+@keyframes splashRingSpin {
+  0% { transform: rotate(-90deg); stroke-dashoffset: 195; }
+  50% { transform: rotate(120deg); stroke-dashoffset: 65; }
+  100% { transform: rotate(270deg); stroke-dashoffset: 195; }
+}
+
+.splash-loader-arc {
+  transform-origin: center;
+  animation: splashRingSpin 1.05s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite;
+}
+
+@keyframes splashAvJump {
+  0%, 100% {
+    transform: translateY(var(--splash-base-y, 0px)) scale(1, 1) rotate(var(--splash-rest-rot, 0deg));
+  }
+  15% {
+    transform: translateY(calc(var(--splash-base-y, 0px) + 3px)) scale(1.11, 0.89)
+      rotate(var(--splash-tilt-a, -5deg));
+  }
+  44% {
+    transform: translateY(calc(var(--splash-base-y, 0px) + var(--av-jump, -22px))) scale(0.95, 1.07)
+      rotate(var(--splash-tilt-b, 6deg));
+  }
+  72% {
+    transform: translateY(calc(var(--splash-base-y, 0px) + 1.5px)) scale(1.06, 0.94)
+      rotate(var(--splash-tilt-a, -3deg));
+  }
+  86% {
+    transform: translateY(calc(var(--splash-base-y, 0px) - 4px)) scale(0.99, 1.02)
+      rotate(var(--splash-rest-rot, 0deg));
+  }
+}
+
+.splash-av-actor {
+  transform-origin: center bottom;
+  will-change: transform;
+  animation: splashAvJump 940ms var(--ease-spring) var(--splash-delay, 0ms) infinite;
+}
+
+@keyframes splashGlintSweep {
+  0%, 28% { transform: translateX(-140%); opacity: 0; }
+  48% { opacity: 1; }
+  70%, 100% { transform: translateX(140%); opacity: 0; }
+}
+
+.splash-av-medallion::after {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(115deg, transparent 36%, rgba(255, 255, 255, 0.68) 50%, transparent 64%);
+  transform: translateX(-140%);
+  animation: splashGlintSweep 940ms ease-in-out var(--splash-delay, 0ms) infinite;
+  pointer-events: none;
+}
+
+@keyframes splashShadowSync {
+  0%, 100% { transform: scaleX(1); opacity: 0.24; }
+  15% { transform: scaleX(1.16); opacity: 0.3; }
+  44% { transform: scaleX(0.52); opacity: 0.08; }
+  72% { transform: scaleX(1.06); opacity: 0.26; }
+}
+
+.splash-av-shadow {
+  animation: splashShadowSync 940ms ease-in-out var(--splash-delay, 0ms) infinite;
+}
+
+@keyframes splashSparkRise {
+  0% { transform: translateY(8px) scale(0.25) rotate(-18deg); opacity: 0; }
+  38% { transform: translateY(-9px) scale(1.08) rotate(8deg); opacity: 1; }
+  100% { transform: translateY(-21px) scale(0.65) rotate(24deg); opacity: 0; }
+}
+
+.splash-spark {
+  animation: splashSparkRise 940ms var(--ease-out-expo) var(--splash-spark-delay, 0ms) infinite;
+}
+
+@keyframes splashHoleOpen {
+  0% { --splash-hole: 0vmax; }
+  100% { --splash-hole: 85vmax; }
+}
+
+.splash-reveal-open {
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent var(--splash-hole),
+    #000 calc(var(--splash-hole) + 2px)
+  );
+  mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent var(--splash-hole),
+    #000 calc(var(--splash-hole) + 2px)
+  );
+  animation: splashHoleOpen 540ms var(--ease-out-expo) forwards;
+}
+
+@keyframes splashCircleClose {
+  0% { clip-path: circle(85vmax at 50% 50%); }
+  100% { clip-path: circle(0px at 50% 50%); }
+}
+
+.splash-reveal-close {
+  animation: splashCircleClose 520ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes splashPortalRing {
+  0% { transform: translate(-50%, -50%) scale(0.02); opacity: 0.9; }
+  65% { opacity: 0.45; }
+  100% { transform: translate(-50%, -50%) scale(1.15); opacity: 0; }
+}
+
+.splash-portal-outer {
+  animation: splashPortalRing 540ms var(--ease-out-expo) forwards;
+}
+
+.splash-portal-inner {
+  animation: splashPortalRing 500ms var(--ease-out-expo) 45ms forwards;
+}
+
+@keyframes splashFadeOut {
+  to { opacity: 0; }
+}
+
+.splash-fade-out {
+  animation: splashFadeOut 220ms ease forwards;
+}
+
+/* 10. Accessibility: Respect User Motion Preferences */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -31,6 +31,7 @@ import { ShiftIcon } from './ShiftIcon';
 export interface AgendaViewProps {
   year: number;
   month: number;
+  monthDir?: 'next' | 'prev' | 'none';
   schedule: ScheduleMap;
   stats: MonthStats;
   bg: BgConfig;
@@ -45,6 +46,7 @@ export interface AgendaViewProps {
 export const AgendaView: React.FC<AgendaViewProps> = ({
   year,
   month,
+  monthDir = 'none',
   schedule,
   stats,
   bg,
@@ -155,8 +157,12 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             </button>
           </div>
         ) : (
-          <div className="agenda-list" role="list">
-            {agendaDays.map((item) => {
+          <div
+            key={`${year}-${month}`}
+            className={`agenda-list ${monthDir === 'next' ? 'cal-slide-next' : monthDir === 'prev' ? 'cal-slide-prev' : ''}`}
+            role="list"
+          >
+            {agendaDays.map((item, idx) => {
               const { day, dateStr, dow, isToday, dh, rec } = item;
               const isWeekend = dow === 0 || dow === 6;
               const hasWarn = stats.warnDates.has(dateStr);
@@ -168,7 +174,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   key={dateStr}
                   type="button"
                   role="listitem"
-                  className={`agenda-item ${isToday ? 'is-today' : ''} ${hasWarn ? 'has-warn' : ''}`}
+                  style={{ '--stagger-i': idx } as React.CSSProperties}
+                  className={`agenda-item agenda-item-anim ${isToday ? 'is-today' : ''} ${hasWarn ? 'has-warn' : ''}`}
                   onClick={() => onOpenDay(dateStr)}
                 >
                   <div className={`agenda-date-box ${isWeekend ? 'is-weekend' : ''} ${isToday ? 'today-badge' : ''}`}>

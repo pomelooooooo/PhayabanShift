@@ -103,7 +103,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
           onClick={() => onViewChange('settings')}
           title="แก้ไขข้อมูลส่วนตัว & รูปโปรไฟล์"
         >
-          <span className="avatar-circle avatar-topbar">
+          <span key={avatarSrc} className="avatar-circle avatar-topbar avatar-anim">
             <img src={avatarSrc} alt="รูปโปรไฟล์" className="avatar-img" />
           </span>
           <span className="brand-text">
@@ -207,7 +207,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
           </button>
 
           {themeOpen && (
-            <div className="popover" role="dialog" aria-label="เลือกธีมสี">
+            <div className="popover popover-anim" role="dialog" aria-label="เลือกธีมสี">
               <div className="pop-head">
                 <span>ธีมสีพาสเทล</span>
                 <button

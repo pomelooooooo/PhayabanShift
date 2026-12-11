@@ -294,6 +294,7 @@ export const AnnualView: React.FC<AnnualViewProps> = ({
                   {/* Bar */}
                   <rect
                     className="annual-bar-fill"
+                    style={{ '--bar-i': i } as React.CSSProperties}
                     x={x}
                     y={y}
                     width={barW}
