@@ -31,6 +31,7 @@ import {
 } from '../utils/schedule';
 import { ShiftIcon } from './ShiftIcon';
 import { AnimatedNumber } from './AnimatedNumber';
+import { GlassSelect } from './GlassSelect';
 
 export interface SidePanelProps {
   year: number;
@@ -238,18 +239,17 @@ export const SidePanel: React.FC<SidePanelProps> = ({
             <span className={`notif-perm-pill tone-${permMeta.tone}`}>{permMeta.label}</span>
           </div>
 
-          <select
+          <GlassSelect
             id="side-alarm-select"
-            className="select-field notif-select"
-            value={alarmOffset}
-            onChange={(e) => onAlarmOffsetChange(Number(e.target.value) || 0)}
-          >
-            {ALARM_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            value={String(alarmOffset)}
+            onChange={(val) => onAlarmOffsetChange(Number(val) || 0)}
+            icon={<BellRing size={14} />}
+            title="แจ้งเตือนก่อนขึ้นเวร"
+            options={ALARM_OPTIONS.map((opt) => ({
+              value: String(opt.value),
+              label: opt.label,
+            }))}
+          />
 
           {notifStatusText && <p className="notif-status-text">{notifStatusText}</p>}
 

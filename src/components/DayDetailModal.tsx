@@ -35,6 +35,7 @@ import {
 } from '../utils/schedule';
 import { ShiftIcon } from './ShiftIcon';
 import { TimePicker } from './TimePicker';
+import { GlassSelect } from './GlassSelect';
 
 export interface DayDetailModalProps {
   isOpen: boolean;
@@ -415,20 +416,20 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
               <Bell size={14} aria-hidden="true" />
               <span>แจ้งเตือนเฉพาะวันนี้</span>
             </label>
-            <select
+            <GlassSelect
               id="day-reminder-select"
-              className="select-field"
               value={String(reminder)}
-              onChange={(e) => handleReminderChange(e.target.value)}
-            >
-              {REMINDER_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.value === 'default'
+              onChange={handleReminderChange}
+              icon={<Bell size={14} />}
+              title="แจ้งเตือนเฉพาะวันนี้"
+              options={REMINDER_OPTIONS.map((opt) => ({
+                value: opt.value,
+                label:
+                  opt.value === 'default'
                     ? `${opt.label} (${defaultOffsetText})`
-                    : opt.label}
-                </option>
-              ))}
-            </select>
+                    : opt.label,
+              }))}
+            />
           </div>
 
           {/* Daily Checklist */}

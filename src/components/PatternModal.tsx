@@ -4,6 +4,7 @@ import { Info, Plus, Repeat, RotateCcw, X } from 'lucide-react';
 import type { ShiftPreset } from '../types';
 import { THAI_MONTHS } from '../utils/schedule';
 import { ShiftIcon } from './ShiftIcon';
+import { GlassSelect } from './GlassSelect';
 
 export interface PatternModalProps {
   isOpen: boolean;
@@ -248,18 +249,19 @@ export const PatternModal: React.FC<PatternModalProps> = ({
               เริ่มลงเวรตั้งแต่วันที่
             </label>
             <div className="pattern-start-row">
-              <select
+              <GlassSelect
                 id="pattern-start-day"
-                className="select-field pattern-day-select"
-                value={startDay}
-                onChange={(e) => setStartDay(Number(e.target.value) || 1)}
-              >
-                {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => (
-                  <option key={d} value={d}>
-                    วันที่ {d} {THAI_MONTHS[month]}
-                  </option>
-                ))}
-              </select>
+                className="pattern-day-select"
+                value={String(startDay)}
+                onChange={(val) => setStartDay(Number(val) || 1)}
+                title={`เลือกวันเริ่มต้น (${THAI_MONTHS[month]})`}
+                gridColumns={7}
+                options={Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => ({
+                  value: String(d),
+                  label: `วันที่ ${d} ${THAI_MONTHS[month]}`,
+                  shortLabel: String(d),
+                }))}
+              />
               <span className="pattern-fill-hint">
                 จะลงเวรอัตโนมัติ {daysToFill} วัน (วันที่ {startDay}–{daysInMonth})
               </span>

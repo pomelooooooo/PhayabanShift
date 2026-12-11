@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
+import { motion } from 'motion/react';
 import {
   CalendarPlus,
   Clock,
   Download,
   Image as ImageIcon,
+  MapPin,
   Plus,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
   Trash2,
   Upload,
+  User,
   UserCircle2,
   X,
 } from 'lucide-react';
@@ -439,16 +442,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="field">
             <label>ตำแหน่งรูปภาพ</label>
             <div className="bg-pos-segmented">
-              {BG_POS_ITEMS.map((pos) => (
-                <button
-                  key={pos.id}
-                  type="button"
-                  className={`bg-pos-btn${(bg.position || 'center') === pos.id ? ' active' : ''}`}
-                  onClick={() => onBgChange({ ...bg, position: pos.id })}
-                >
-                  {pos.label}
-                </button>
-              ))}
+              {BG_POS_ITEMS.map((pos) => {
+                const active = (bg.position || 'center') === pos.id;
+                return (
+                  <button
+                    key={pos.id}
+                    type="button"
+                    className={`bg-pos-btn${active ? ' active' : ''}`}
+                    onClick={() => onBgChange({ ...bg, position: pos.id })}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="bg-pos-pill"
+                        className="bg-pos-pill"
+                        transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{pos.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -456,7 +470,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="slider-group">
             <div className="slider-head">
               <span>ความชัดพื้นหลัง</span>
-              <span>{bg.opacity}%</span>
+              <span className="slider-badge">{bg.opacity}%</span>
             </div>
             <input
               type="range"
@@ -464,6 +478,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               min={5}
               max={85}
               value={bg.opacity}
+              style={{ '--range-pct': `${Math.max(0, Math.min(100, ((bg.opacity - 5) / 80) * 100))}%` } as React.CSSProperties}
               onChange={(e) =>
                 onBgChange({ ...bg, opacity: Number(e.target.value) })
               }
@@ -473,7 +488,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="slider-group">
             <div className="slider-head">
               <span>ความเบลอพื้นหลัง</span>
-              <span>{bg.blur}px</span>
+              <span className="slider-badge">{bg.blur}px</span>
             </div>
             <input
               type="range"
@@ -481,6 +496,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               min={0}
               max={14}
               value={bg.blur}
+              style={{ '--range-pct': `${Math.max(0, Math.min(100, (bg.blur / 14) * 100))}%` } as React.CSSProperties}
               onChange={(e) =>
                 onBgChange({ ...bg, blur: Number(e.target.value) })
               }
@@ -612,85 +628,115 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="rate-grid">
           <div className="field">
             <label htmlFor="profName">ชื่อเล่น / ชื่อ</label>
-            <input
-              id="profName"
-              type="text"
-              className="input-sm"
-              placeholder="เช่น พยาบาลพลอย"
-              value={profile.name}
-              onChange={(e) => onProfileChange({ ...profile, name: e.target.value })}
-            />
+            <div className="input-group">
+              <span className="input-adorn" aria-hidden="true">
+                <User size={14} />
+              </span>
+              <input
+                id="profName"
+                type="text"
+                className="input-group-control"
+                placeholder="เช่น พยาบาลพลอย"
+                value={profile.name}
+                onChange={(e) => onProfileChange({ ...profile, name: e.target.value })}
+              />
+            </div>
           </div>
           <div className="field">
             <label htmlFor="profWard">หอผู้ป่วย / วอร์ดหลัก</label>
-            <input
-              id="profWard"
-              type="text"
-              className="input-sm"
-              placeholder="เช่น ICU, ER, Med 1"
-              value={profile.ward}
-              onChange={(e) => onProfileChange({ ...profile, ward: e.target.value })}
-            />
+            <div className="input-group">
+              <span className="input-adorn" aria-hidden="true">
+                <MapPin size={14} />
+              </span>
+              <input
+                id="profWard"
+                type="text"
+                className="input-group-control"
+                placeholder="เช่น ICU, ER, Med 1"
+                value={profile.ward}
+                onChange={(e) => onProfileChange({ ...profile, ward: e.target.value })}
+              />
+            </div>
           </div>
           <div className="field">
-            <label htmlFor="rateBase">เงินเดือนประจำ (บาท/เดือน)</label>
-            <input
-              id="rateBase"
-              type="number"
-              min={0}
-              step={500}
-              className="input-sm"
-              value={rates.baseSalary}
-              onChange={(e) => handleRateNum('baseSalary', e.target.value)}
-            />
+            <label htmlFor="rateBase">เงินเดือนประจำ</label>
+            <div className="input-group">
+              <span className="input-adorn input-currency">฿</span>
+              <input
+                id="rateBase"
+                type="number"
+                min={0}
+                step={500}
+                className="input-group-control input-num"
+                value={rates.baseSalary}
+                onChange={(e) => handleRateNum('baseSalary', e.target.value)}
+              />
+              <span className="input-suffix">/เดือน</span>
+            </div>
           </div>
           <div className="field">
-            <label htmlFor="rateFixed">ค่าประจำตำแหน่ง / พ.ต.ส. (บาท)</label>
-            <input
-              id="rateFixed"
-              type="number"
-              min={0}
-              step={100}
-              className="input-sm"
-              value={rates.fixedAllowance}
-              onChange={(e) => handleRateNum('fixedAllowance', e.target.value)}
-            />
+            <label htmlFor="rateFixed">ค่าประจำตำแหน่ง / พ.ต.ส.</label>
+            <div className="input-group">
+              <span className="input-adorn input-currency">฿</span>
+              <input
+                id="rateFixed"
+                type="number"
+                min={0}
+                step={100}
+                className="input-group-control input-num"
+                value={rates.fixedAllowance}
+                onChange={(e) => handleRateNum('fixedAllowance', e.target.value)}
+              />
+              <span className="input-suffix">/เดือน</span>
+            </div>
           </div>
           <div className="field">
-            <label htmlFor="rateAfternoon">ค่าเวรบ่าย (บาท/เวร)</label>
-            <input
-              id="rateAfternoon"
-              type="number"
-              min={0}
-              step={10}
-              className="input-sm"
-              value={rates.afternoon}
-              onChange={(e) => handleRateNum('afternoon', e.target.value)}
-            />
+            <label htmlFor="rateAfternoon">ค่าเวรบ่าย</label>
+            <div className="input-group">
+              <span className="input-adorn input-currency">฿</span>
+              <input
+                id="rateAfternoon"
+                type="number"
+                min={0}
+                step={10}
+                className="input-group-control input-num"
+                value={rates.afternoon}
+                onChange={(e) => handleRateNum('afternoon', e.target.value)}
+              />
+              <span className="input-suffix">/เวร</span>
+            </div>
           </div>
           <div className="field">
-            <label htmlFor="rateNight">ค่าเวรดึก (บาท/เวร)</label>
-            <input
-              id="rateNight"
-              type="number"
-              min={0}
-              step={10}
-              className="input-sm"
-              value={rates.night}
-              onChange={(e) => handleRateNum('night', e.target.value)}
-            />
+            <label htmlFor="rateNight">ค่าเวรดึก</label>
+            <div className="input-group">
+              <span className="input-adorn input-currency">฿</span>
+              <input
+                id="rateNight"
+                type="number"
+                min={0}
+                step={10}
+                className="input-group-control input-num"
+                value={rates.night}
+                onChange={(e) => handleRateNum('night', e.target.value)}
+              />
+              <span className="input-suffix">/เวร</span>
+            </div>
           </div>
           <div className="field">
-            <label htmlFor="rateOt">ค่า OT (บาท/ชั่วโมง)</label>
-            <input
-              id="rateOt"
-              type="number"
-              min={0}
-              step={10}
-              className="input-sm"
-              value={rates.ot}
-              onChange={(e) => handleRateNum('ot', e.target.value)}
-            />
+            <label htmlFor="rateOt">ค่า OT</label>
+            <div className="input-group">
+              <span className="input-adorn input-currency">฿</span>
+              <input
+                id="rateOt"
+                type="number"
+                min={0}
+                step={10}
+                className="input-group-control input-num"
+                value={rates.ot}
+                onChange={(e) => handleRateNum('ot', e.target.value)}
+              />
+              <span className="input-suffix">/ชม.</span>
+            </div>
           </div>
         </div>
       </article>
