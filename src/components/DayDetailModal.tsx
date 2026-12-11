@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useDragControls } from 'motion/react';
 import {
   Bell,
   CalendarPlus,
@@ -78,6 +79,8 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [reminder, setReminder] = useState<DayReminderValue>('default');
   const [newTaskText, setNewTaskText] = useState('');
+  const dragControls = useDragControls();
+  const isMobileSheet = typeof window !== 'undefined' && window.innerWidth <= 768;
 
   useEffect(() => {
     if (!isOpen || !dateStr) return;
@@ -114,9 +117,8 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   const totalHours = useMemo(() => calcDayHours({ shifts }), [shifts]);
   const checkDone = useMemo(() => checklist.filter((c) => c.done).length, [checklist]);
 
-  if (!isOpen || !dateStr || !dateInfo) return null;
-
   const shiftDateBy = (delta: number) => {
+    if (!dateInfo) return;
     const next = new Date(dateInfo.dt);
     next.setDate(next.getDate() + delta);
     onNavigateDay(toDateStr(next.getFullYear(), next.getMonth(), next.getDate()));
@@ -172,6 +174,7 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   };
 
   const handleSave = () => {
+    if (!dateStr) return;
     onSave(dateStr, {
       shifts,
       note: note.trim(),
@@ -182,6 +185,7 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   };
 
   const handleClear = () => {
+    if (!dateStr) return;
     setShifts([]);
     setNote('');
     setChecklist([]);
@@ -190,6 +194,7 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   };
 
   const handleGoogleCal = () => {
+    if (!dateStr) return;
     const res = openGoogleCalendarForDay(dateStr, { shifts, note }, defaultWard);
     if (!res.ok && res.error) {
       onToast?.(res.error);
@@ -202,22 +207,55 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
     defaultAlarmOffset > 0 ? `ล่วงหน้า ${defaultAlarmOffset} นาที` : 'ปิดอยู่';
 
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className="modal-sheet day-detail-modal glass-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="day-modal-title"
-      >
-        <div className="modal-grab-handle" aria-hidden="true" />
+    <AnimatePresence>
+      {isOpen && dateStr && dateInfo && (
+        <motion.div
+          className="modal-backdrop"
+          role="presentation"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+        >
+          <motion.div
+            className="modal-sheet day-detail-modal glass-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="day-modal-title"
+            initial={isMobileSheet ? { y: '100%' } : { opacity: 0, scale: 0.94, y: 14 }}
+            animate={isMobileSheet ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
+            exit={isMobileSheet ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 10 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+            drag={isMobileSheet ? 'y' : false}
+            dragControls={dragControls}
+            dragListener={false}
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0.06, bottom: 0.48 }}
+            onDragEnd={(_, info) => {
+              if (info.offset.y > 90 || info.velocity.y > 420) {
+                onClose();
+              }
+            }}
+          >
+            <div
+              className="modal-grab-handle"
+              aria-hidden="true"
+              onPointerDown={(e) => {
+                if (isMobileSheet) dragControls.start(e);
+              }}
+            />
 
-        <div className="modal-header">
+            <div
+              className="modal-header"
+              onPointerDown={(e) => {
+                if (isMobileSheet && (e.target as HTMLElement).closest('button') === null) {
+                  dragControls.start(e);
+                }
+              }}
+            >
           <div className="day-nav-header">
             <button
               type="button"
@@ -434,29 +472,39 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
 
             {checklist.length > 0 && (
               <ul className="checklist-list">
-                {checklist.map((item) => (
-                  <li key={item.id} className={`checklist-item cl-item-enter ${item.done ? 'is-done' : ''}`}>
-                    <button
-                      type="button"
-                      className="checklist-toggle"
-                      onClick={() => handleToggleChecklist(item.id)}
-                      aria-pressed={item.done}
+                <AnimatePresence initial={false}>
+                  {checklist.map((item) => (
+                    <motion.li
+                      key={item.id}
+                      layout
+                      initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, x: -24, scale: 0.95 }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className={`checklist-item ${item.done ? 'is-done' : ''}`}
                     >
-                      <span className={`checklist-box ${item.done ? 'checked' : ''}`}>
-                        {item.done && <Check size={11} strokeWidth={3} aria-hidden="true" />}
-                      </span>
-                      <span className="checklist-text">{item.text}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-icon btn-icon-xs"
-                      onClick={() => handleDeleteChecklist(item.id)}
-                      aria-label={`ลบรายการ ${item.text}`}
-                    >
-                      <X size={13} />
-                    </button>
-                  </li>
-                ))}
+                      <button
+                        type="button"
+                        className="checklist-toggle"
+                        onClick={() => handleToggleChecklist(item.id)}
+                        aria-pressed={item.done}
+                      >
+                        <span className={`checklist-box ${item.done ? 'checked' : ''}`}>
+                          {item.done && <Check size={11} strokeWidth={3} aria-hidden="true" />}
+                        </span>
+                        <span className="checklist-text">{item.text}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-icon btn-icon-xs"
+                        onClick={() => handleDeleteChecklist(item.id)}
+                        aria-label={`ลบรายการ ${item.text}`}
+                      >
+                        <X size={13} />
+                      </button>
+                    </motion.li>
+                  ))}
+                </AnimatePresence>
               </ul>
             )}
           </div>
@@ -504,7 +552,9 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

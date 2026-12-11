@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useDragControls } from 'motion/react';
 import { Info, Plus, Repeat, RotateCcw, X } from 'lucide-react';
 import type { ShiftPreset } from '../types';
 import { THAI_MONTHS } from '../utils/schedule';
@@ -73,7 +74,8 @@ export const PatternModal: React.FC<PatternModalProps> = ({
     return map;
   }, [presets]);
 
-  if (!isOpen) return null;
+  const dragControls = useDragControls();
+  const isMobileSheet = typeof window !== 'undefined' && window.innerWidth <= 768;
 
   const daysToFill = Math.max(0, daysInMonth - startDay + 1);
 
@@ -92,22 +94,55 @@ export const PatternModal: React.FC<PatternModalProps> = ({
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className="modal-sheet pattern-modal glass-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="pattern-modal-title"
-      >
-        <div className="modal-grab-handle" aria-hidden="true" />
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          className="modal-backdrop"
+          role="presentation"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+        >
+          <motion.div
+            className="modal-sheet pattern-modal glass-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pattern-modal-title"
+            initial={isMobileSheet ? { y: '100%' } : { opacity: 0, scale: 0.94, y: 14 }}
+            animate={isMobileSheet ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
+            exit={isMobileSheet ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 10 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+            drag={isMobileSheet ? 'y' : false}
+            dragControls={dragControls}
+            dragListener={false}
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0.06, bottom: 0.48 }}
+            onDragEnd={(_, info) => {
+              if (info.offset.y > 90 || info.velocity.y > 420) {
+                onClose();
+              }
+            }}
+          >
+            <div
+              className="modal-grab-handle"
+              aria-hidden="true"
+              onPointerDown={(e) => {
+                if (isMobileSheet) dragControls.start(e);
+              }}
+            />
 
-        <div className="modal-header">
+            <div
+              className="modal-header"
+              onPointerDown={(e) => {
+                if (isMobileSheet && (e.target as HTMLElement).closest('button') === null) {
+                  dragControls.start(e);
+                }
+              }}
+            >
           <div className="pattern-title-wrap">
             <Repeat size={18} className="accent-icon" aria-hidden="true" />
             <h3 id="pattern-modal-title" className="modal-title">
@@ -253,7 +288,9 @@ export const PatternModal: React.FC<PatternModalProps> = ({
             <span>ลงตารางอัตโนมัติ</span>
           </button>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

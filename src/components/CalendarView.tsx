@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
   CheckSquare,
@@ -251,6 +252,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               className={`paint-chip ${activeBrush === 'select' ? 'active' : ''}`}
               onClick={() => onBrushChange('select')}
             >
+              {activeBrush === 'select' && (
+                <motion.span
+                  layoutId="brush-active-pill"
+                  className="paint-active-pill"
+                  transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+                  aria-hidden="true"
+                />
+              )}
               <MousePointerClick size={14} aria-hidden="true" />
               <span>เลือก / แก้เวลา</span>
             </button>
@@ -262,6 +271,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 className={`paint-chip s-${p.colorKey || 'custom'} ${activeBrush === p.id ? 'active' : ''}`}
                 onClick={() => onBrushChange(p.id)}
               >
+                {activeBrush === p.id && (
+                  <motion.span
+                    layoutId="brush-active-pill"
+                    className="paint-active-pill"
+                    transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+                    aria-hidden="true"
+                  />
+                )}
                 <ShiftIcon name={p.icon} size={14} />
                 <span>{p.label}</span>
               </button>
@@ -272,6 +289,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               className={`paint-chip paint-chip-erase ${activeBrush === 'erase' ? 'active' : ''}`}
               onClick={() => onBrushChange('erase')}
             >
+              {activeBrush === 'erase' && (
+                <motion.span
+                  layoutId="brush-active-pill"
+                  className="paint-active-pill"
+                  transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+                  aria-hidden="true"
+                />
+              )}
               <Eraser size={14} aria-hidden="true" />
               <span>ลบ</span>
             </button>
@@ -290,11 +315,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           ))}
         </div>
 
-        <div
+        <motion.div
           key={`${year}-${month}`}
           className={`cal-grid ${activeBrush !== 'select' ? 'is-brush-mode' : ''} ${monthDir === 'next' ? 'cal-slide-next' : monthDir === 'prev' ? 'cal-slide-prev' : ''}`}
           role="grid"
           aria-label={`ตารางเวรเดือน ${THAI_MONTHS[month]} ${year + 543}`}
+          drag={activeBrush === 'select' ? 'x' : false}
+          dragDirectionLock
+          dragConstraints={{ left: 0, right: 0 }}
+          dragElastic={0.18}
+          onDragEnd={(_, info) => {
+            if (activeBrush !== 'select') return;
+            if (info.offset.x < -65 || info.velocity.x < -420) {
+              onNextMonth();
+            } else if (info.offset.x > 65 || info.velocity.x > 420) {
+              onPrevMonth();
+            }
+          }}
         >
           {calendarCells.map((cell, idx) => {
             if (!cell.day || !cell.dateStr) {
@@ -387,7 +424,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </div>
             );
           })}
-        </div>
+        </motion.div>
       </div>
     </section>
   );

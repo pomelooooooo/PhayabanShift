@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { PayRates, ScheduleMap } from '../types';
 import { computeAnnualStats, fmtH, fmtMoney } from '../utils/schedule';
+import { AnimatedNumber } from './AnimatedNumber';
 
 export interface AnnualViewProps {
   year: number;
@@ -129,7 +130,9 @@ export const AnnualView: React.FC<AnnualViewProps> = ({
               <Clock size={15} />
             </span>
           </div>
-          <div className="annual-kpi-val">{fmtH(stats.totalHrs)} ชม.</div>
+          <div className="annual-kpi-val">
+            <AnimatedNumber value={stats.totalHrs} format={(v) => `${fmtH(v)} ชม.`} />
+          </div>
           <div className="annual-kpi-sub">
             {stats.activeMonths > 0
               ? `เฉลี่ย ${fmtH(avgHrs)} ชม./เดือน (${stats.activeMonths} เดือนที่มีเวร)`
@@ -144,7 +147,9 @@ export const AnnualView: React.FC<AnnualViewProps> = ({
               <CalendarDays size={15} />
             </span>
           </div>
-          <div className="annual-kpi-val">{stats.totalWorkShifts} เวร</div>
+          <div className="annual-kpi-val">
+            <AnimatedNumber value={stats.totalWorkShifts} format={(v) => `${Math.round(v)} เวร`} />
+          </div>
           <div className="annual-shift-chips">
             <span className="badge b-morning">ช {stats.totalMorning}</span>
             <span className="badge b-afternoon">บ {stats.totalAfternoon}</span>
@@ -162,15 +167,20 @@ export const AnnualView: React.FC<AnnualViewProps> = ({
             </span>
           </div>
           <div className="annual-kpi-val annual-kpi-money">
-            {money(stats.totalGrandPay)}
+            <AnimatedNumber value={stats.totalGrandPay} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
           </div>
           <div className="annual-kpi-sub">
             <div>
               เงินเดือน+ประจำ ({stats.baseCountedMonths} เดือน):{' '}
-              <strong>{money(stats.totalPayBase)}</strong>
+              <strong>
+                <AnimatedNumber value={stats.totalPayBase} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
+              </strong>
             </div>
             <div>
-              ค่าเวร+OT: <strong>{money(stats.totalPay)}</strong>
+              ค่าเวร+OT:{' '}
+              <strong>
+                <AnimatedNumber value={stats.totalPay} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
+              </strong>
             </div>
           </div>
         </article>

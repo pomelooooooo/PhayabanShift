@@ -30,6 +30,7 @@ import {
   THAI_MONTHS_SHORT,
 } from '../utils/schedule';
 import { ShiftIcon } from './ShiftIcon';
+import { AnimatedNumber } from './AnimatedNumber';
 
 export interface SidePanelProps {
   year: number;
@@ -150,8 +151,6 @@ export const SidePanel: React.FC<SidePanelProps> = ({
         pct: Math.round((i.count / totalCountForBar) * 1000) / 10,
       }));
   }, [stats, totalCountForBar]);
-
-  const maskMoney = (amount: number) => (hideIncome ? '฿ ••••••' : fmtMoney(amount));
 
   const upcomingDayText = useMemo(() => {
     if (!upcoming) return '';
@@ -351,7 +350,9 @@ export const SidePanel: React.FC<SidePanelProps> = ({
           </div>
           <div className="mini-stat mini-stat-hrs">
             <span className="mini-stat-label">ชั่วโมงรวม</span>
-            <strong className="mini-stat-val">{fmtH(stats.hrs)}</strong>
+            <strong className="mini-stat-val">
+              <AnimatedNumber value={stats.hrs} format={(v) => fmtH(v)} />
+            </strong>
           </div>
         </div>
 
@@ -359,24 +360,34 @@ export const SidePanel: React.FC<SidePanelProps> = ({
         <div className="income-box">
           <div className="income-row">
             <span>เงินเดือนฐาน</span>
-            <span className="income-val">{maskMoney(rates.baseSalary)}</span>
+            <span className="income-val">
+              <AnimatedNumber value={rates.baseSalary} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
+            </span>
           </div>
           <div className="income-row">
             <span>เงินประจำตำแหน่ง / พ.ต.ส.</span>
-            <span className="income-val">{maskMoney(rates.fixedAllowance)}</span>
+            <span className="income-val">
+              <AnimatedNumber value={rates.fixedAllowance} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
+            </span>
           </div>
           <div className="income-row">
             <span>ค่าเวร (บ่าย {stats.a} · ดึก {stats.n})</span>
-            <span className="income-val">{maskMoney(stats.payShift)}</span>
+            <span className="income-val">
+              <AnimatedNumber value={stats.payShift} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
+            </span>
           </div>
           <div className="income-row">
             <span>ค่า OT ({fmtH(stats.otHrs)} ชม.)</span>
-            <span className="income-val">{maskMoney(stats.payOT)}</span>
+            <span className="income-val">
+              <AnimatedNumber value={stats.payOT} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
+            </span>
           </div>
           <div className="income-divider" />
           <div className="income-row income-total">
             <span>รวมรายได้เดือนนี้</span>
-            <strong className="income-total-val">{maskMoney(stats.payTotal)}</strong>
+            <strong className="income-total-val">
+              <AnimatedNumber value={stats.payTotal} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
+            </strong>
           </div>
         </div>
 

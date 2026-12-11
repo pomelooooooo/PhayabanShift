@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import type {
   AppState,
   BgConfig,
@@ -644,7 +645,7 @@ export default function App() {
   const isFullWidthView = view === 'annual' || view === 'settings';
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       {showSplash && (
         <LoadingSplash
           appReady={appReady}
@@ -872,6 +873,6 @@ export default function App() {
         </div>
       )}
     </div>
-    </>
+    </MotionConfig>
   );
 }

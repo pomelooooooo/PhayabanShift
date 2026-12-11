@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   BarChart3,
   Calendar,
@@ -94,8 +95,24 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
     onThemeChange({ ...theme, mode: theme.mode === 'dark' ? 'light' : 'dark' });
   };
 
+  const handleGlassPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const el = e.currentTarget;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty('--gx', `${e.clientX - rect.left}px`);
+    el.style.setProperty('--gy', `${e.clientY - rect.top}px`);
+    el.style.setProperty('--go', '1');
+  };
+
+  const handleGlassPointerLeave = (e: React.PointerEvent<HTMLElement>) => {
+    e.currentTarget.style.setProperty('--go', '0');
+  };
+
   return (
-    <header className="topbar">
+    <header
+      className="topbar glass-lensing"
+      onPointerMove={handleGlassPointerMove}
+      onPointerLeave={handleGlassPointerLeave}
+    >
       <div className="topbar-left">
         <button
           type="button"
@@ -112,7 +129,12 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
           </span>
         </button>
 
-        <nav className="segmented" aria-label="เมนูหลัก">
+        <nav
+          className="segmented glass-lensing"
+          aria-label="เมนูหลัก"
+          onPointerMove={handleGlassPointerMove}
+          onPointerLeave={handleGlassPointerLeave}
+        >
           {NAV_TABS.map(({ id, label, Icon }) => {
             const active = view === id;
             return (
@@ -123,6 +145,14 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
                 aria-current={active ? 'page' : undefined}
                 onClick={() => onViewChange(id)}
               >
+                {active && (
+                  <motion.span
+                    layoutId="nav-active-capsule"
+                    className="seg-active-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    aria-hidden="true"
+                  />
+                )}
                 <Icon size={15} />
                 <span>{label}</span>
               </button>
