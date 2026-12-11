@@ -4656,7 +4656,7 @@ textarea:focus-visible {
 }
 
 /* ==========================================================================
-   Pro Zero-Text Loading Splash & Circular Portal Reveal (All-Device Safe)
+   Pro Zero-Text Orbital Avatar Loading Splash & Circular Reveal (All-Device Safe)
    ========================================================================== */
 .loading-splash {
   position: fixed;
@@ -4666,18 +4666,16 @@ textarea:focus-visible {
   height: 100dvh;
   z-index: 900;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 28px;
   padding: max(16px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
     max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  /* Pure multi-layer radial gradients on --bg (zero blur/fixed-attachment Safari glitches) */
+  /* Pure theme-matched multi-layer radial gradients (zero Safari mask/blur glitches) */
   background-color: var(--bg);
   background-image:
-    radial-gradient(circle at 18% 18%, var(--aurora-1) 0%, transparent 52%),
-    radial-gradient(circle at 84% 82%, var(--aurora-2) 0%, transparent 54%),
-    radial-gradient(circle at 52% 46%, var(--aurora-3) 0%, transparent 62%);
+    radial-gradient(circle at 18% 18%, var(--aurora-1) 0%, transparent 54%),
+    radial-gradient(circle at 84% 82%, var(--aurora-2) 0%, transparent 56%),
+    radial-gradient(circle at 50% 50%, var(--aurora-3) 0%, transparent 64%);
   color: var(--text);
   overflow: hidden;
   isolation: isolate;
@@ -4688,151 +4686,133 @@ textarea:focus-visible {
   cursor: pointer;
 }
 
-.splash-app-loader {
+.splash-orbit-stage {
   position: relative;
-  width: 88px;
-  height: 88px;
+  --orbit-r: 86px;
+  --dot-size: 52px;
+  --center-icon: 58px;
+  width: calc((var(--orbit-r) * 2) + var(--dot-size) + 18px);
+  height: calc((var(--orbit-r) * 2) + var(--dot-size) + 18px);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-.splash-loader-svg {
+.splash-orbit-halo {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  inset: 12%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, var(--accent-ring) 0%, transparent 72%);
   pointer-events: none;
 }
 
-.splash-app-icon {
-  width: 64px;
-  height: 64px;
-  border-radius: 18px;
-  overflow: hidden;
-  border: 2.5px solid rgba(255, 255, 255, 0.92);
-  background: var(--surface);
-  box-shadow:
-    0 12px 28px -8px var(--accent-ring),
-    0 4px 12px rgba(0, 0, 0, 0.08);
-}
-
-.splash-app-icon img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.splash-arc-stage {
-  position: relative;
-  padding-top: 24px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  max-width: 100%;
-}
-
-.splash-arc-row {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-
-.splash-av-slot {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  --av-size: 52px;
-  --av-jump: -22px;
-}
-
-.splash-av-slot + .splash-av-slot {
-  margin-left: -7px;
-}
-
-.splash-slot-0,
-.splash-slot-5 {
-  --av-size: 52px;
-}
-
-.splash-slot-1,
-.splash-slot-4 {
-  --av-size: 62px;
-}
-
-.splash-slot-2 {
-  --av-size: 74px;
-}
-
-.splash-slot-3 {
-  --av-size: 72px;
-}
-
-.splash-av-medallion {
-  position: relative;
-  width: var(--av-size);
-  height: var(--av-size);
+.splash-orbit-track {
+  position: absolute;
+  width: calc(var(--orbit-r) * 2);
+  height: calc(var(--orbit-r) * 2);
   border-radius: 9999px;
+  border: 2px solid var(--accent-ring);
+  box-shadow: inset 0 0 18px var(--accent-ring);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.splash-orbit-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--center-icon);
+  height: var(--center-icon);
+  margin-left: calc(var(--center-icon) * -0.5);
+  margin-top: calc(var(--center-icon) * -0.5);
+  border-radius: 17px;
   overflow: hidden;
   border: 2.5px solid rgba(255, 255, 255, 0.94);
+  background: var(--surface);
   box-shadow:
-    0 10px 22px -6px var(--splash-glow, rgba(236, 125, 141, 0.45)),
-    0 2px 6px rgba(0, 0, 0, 0.08),
-    inset 0 1.5px 2px rgba(255, 255, 255, 0.9);
+    0 12px 26px -6px var(--accent-ring),
+    0 3px 10px rgba(0, 0, 0, 0.08);
+  z-index: 12;
+  pointer-events: none;
 }
 
-.splash-av-medallion img {
+:root[data-mode="dark"] .splash-orbit-center {
+  border-color: rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 12px 28px -6px var(--accent-ring),
+    0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.splash-orbit-center img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
 
-.splash-av-shadow {
-  width: calc(var(--av-size) * 0.62);
-  height: 5px;
-  margin-top: 7px;
-  border-radius: 9999px;
-  background: rgba(36, 24, 34, 0.28);
-  filter: blur(2.5px);
+.splash-orbit-wheel {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  will-change: transform;
 }
 
-:root[data-mode="dark"] .splash-av-shadow {
-  background: rgba(0, 0, 0, 0.48);
-}
-
-.splash-spark {
+.splash-orbit-arm,
+.splash-orbit-surge,
+.splash-orbit-pos {
   position: absolute;
-  pointer-events: none;
-  z-index: 6;
-}
-
-.splash-spark-left {
-  top: 2px;
-  left: 14%;
-  width: 16px;
-  height: 16px;
-  --splash-spark-delay: 90ms;
-}
-
-.splash-spark-center {
-  top: -6px;
+  top: 50%;
   left: 50%;
-  margin-left: -7px;
-  width: 14px;
-  height: 14px;
-  --splash-spark-delay: 310ms;
+  width: 0;
+  height: 0;
 }
 
-.splash-spark-right {
-  top: 2px;
-  right: 14%;
-  width: 16px;
-  height: 16px;
-  --splash-spark-delay: 530ms;
+.splash-orbit-arm {
+  transform: rotate(var(--orbit-ang, 0deg));
+}
+
+.splash-orbit-pos {
+  transform: translateY(calc(-1 * var(--orbit-r)));
+}
+
+.splash-orbit-upright-base {
+  transform: rotate(calc(-1 * var(--orbit-ang, 0deg)));
+}
+
+.splash-orbit-upright-wheel {
+  will-change: transform;
+}
+
+.splash-orbit-dot {
+  position: relative;
+  width: var(--dot-size);
+  height: var(--dot-size);
+  margin-left: calc(var(--dot-size) * -0.5);
+  margin-top: calc(var(--dot-size) * -0.5);
+  border-radius: 9999px;
+  overflow: hidden;
+  border: 2.5px solid rgba(255, 255, 255, 0.95);
+  background: var(--surface);
+  box-shadow:
+    0 10px 22px -6px var(--splash-glow, var(--accent-ring)),
+    0 2px 6px rgba(0, 0, 0, 0.08),
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.92);
+  will-change: transform, opacity;
+}
+
+:root[data-mode="dark"] .splash-orbit-dot {
+  border-color: rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 10px 24px -6px var(--splash-glow, var(--accent-ring)),
+    0 3px 10px rgba(0, 0, 0, 0.36);
+}
+
+.splash-orbit-dot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .splash-portal-outer,
@@ -4859,108 +4839,36 @@ textarea:focus-visible {
 
 /* Mobile (<= 640px) */
 @media (max-width: 640px) {
-  .loading-splash {
-    gap: 22px;
+  .splash-orbit-stage {
+    --orbit-r: 74px;
+    --dot-size: 46px;
+    --center-icon: 50px;
   }
-  .splash-app-loader {
-    width: 76px;
-    height: 76px;
-  }
-  .splash-app-icon {
-    width: 56px;
-    height: 56px;
-    border-radius: 16px;
-  }
-  .splash-av-slot {
-    --av-jump: -18px;
-  }
-  .splash-av-slot + .splash-av-slot {
-    margin-left: -7px;
-  }
-  .splash-slot-0,
-  .splash-slot-5 {
-    --av-size: 44px;
-  }
-  .splash-slot-1,
-  .splash-slot-4 {
-    --av-size: 52px;
-  }
-  .splash-slot-2 {
-    --av-size: 62px;
-  }
-  .splash-slot-3 {
-    --av-size: 60px;
+  .splash-orbit-center {
+    border-radius: 15px;
   }
 }
 
 /* Extra-small phones (<= 380px) */
 @media (max-width: 380px) {
-  .loading-splash {
-    gap: 18px;
+  .splash-orbit-stage {
+    --orbit-r: 62px;
+    --dot-size: 40px;
+    --center-icon: 42px;
   }
-  .splash-app-loader {
-    width: 66px;
-    height: 66px;
-  }
-  .splash-app-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
-  }
-  .splash-av-slot {
-    --av-jump: -14px;
-  }
-  .splash-av-slot + .splash-av-slot {
-    margin-left: -7px;
-  }
-  .splash-slot-0,
-  .splash-slot-5 {
-    --av-size: 36px;
-  }
-  .splash-slot-1,
-  .splash-slot-4 {
-    --av-size: 44px;
-  }
-  .splash-slot-2 {
-    --av-size: 52px;
-  }
-  .splash-slot-3 {
-    --av-size: 50px;
+  .splash-orbit-center {
+    border-radius: 13px;
   }
 }
 
 /* Landscape phones (max-height: 480px) */
 @media (max-height: 480px) {
-  .loading-splash {
-    gap: 12px;
+  .splash-orbit-stage {
+    --orbit-r: 60px;
+    --dot-size: 38px;
+    --center-icon: 42px;
   }
-  .splash-app-loader {
-    width: 60px;
-    height: 60px;
-  }
-  .splash-app-icon {
-    width: 44px;
-    height: 44px;
+  .splash-orbit-center {
     border-radius: 13px;
-  }
-  .splash-arc-stage {
-    padding-top: 16px;
-  }
-  .splash-av-slot {
-    --av-jump: -12px;
-  }
-  .splash-slot-0,
-  .splash-slot-5 {
-    --av-size: 38px;
-  }
-  .splash-slot-1,
-  .splash-slot-4 {
-    --av-size: 46px;
-  }
-  .splash-slot-2 {
-    --av-size: 54px;
-  }
-  .splash-slot-3 {
-    --av-size: 52px;
   }
 }
