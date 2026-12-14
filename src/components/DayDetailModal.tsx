@@ -366,7 +366,7 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
                               onChange={(val) => handleUpdateShift(idx, { start: val })}
                               ariaLabel={`เวลาเริ่มเวร ${s.label}`}
                             />
-                            <span className="shift-time-sep">–</span>
+                            <span className="shift-time-sep" aria-hidden="true">–</span>
                             <span className="shift-time-lbl">ถึง</span>
                             <TimePicker
                               value={s.end || '16:00'}

@@ -264,14 +264,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               return (
                 <div key={p.id} className="preset-row">
                   <div className="preset-main">
-                    <span className={`badge b-${p.colorKey || 'custom'}`}>
-                      <ShiftIcon name={p.icon} size={12} />
-                      <span>{p.short}</span>
-                    </span>
-                    <strong>{p.label}</strong>
+                    <div className="preset-title-group">
+                      <span className={`badge b-${p.colorKey || 'custom'}`}>
+                        <ShiftIcon name={p.icon} size={12} />
+                        <span>{p.short}</span>
+                      </span>
+                      <strong>{p.label}</strong>
+                    </div>
+                    <div className="preset-head-right">
+                      {p.hasTime ? (
+                        <span className="preset-hrs">{fmtH(hrs)} ชม.</span>
+                      ) : (
+                        <span className="card-sub">เต็มวัน</span>
+                      )}
+                      {!p.builtin && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => onDeletePreset(p.id)}
+                          title={`ลบเวร ${p.label}`}
+                          aria-label={`ลบเวร ${p.label}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  {p.hasTime ? (
+                  {p.hasTime && (
                     <div className="preset-times-wrap">
                       <span className="preset-time-lbl">ตั้งแต่</span>
                       <TimePicker
@@ -279,28 +299,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         onChange={(v) => onUpdatePresetTime(p.id, 'start', v)}
                         ariaLabel={`เวลาเริ่มเวร${p.label}`}
                       />
+                      <span className="preset-time-sep" aria-hidden="true">–</span>
                       <span className="preset-time-lbl">ถึง</span>
                       <TimePicker
                         value={p.end || '16:00'}
                         onChange={(v) => onUpdatePresetTime(p.id, 'end', v)}
                         ariaLabel={`เวลาเลิกเวร${p.label}`}
                       />
-                      <span className="preset-hrs">{fmtH(hrs)} ชม.</span>
                     </div>
-                  ) : (
-                    <span className="card-sub">เต็มวัน (ไม่นับชั่วโมง)</span>
-                  )}
-
-                  {!p.builtin && (
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      onClick={() => onDeletePreset(p.id)}
-                      title={`ลบเวร ${p.label}`}
-                      aria-label={`ลบเวร ${p.label}`}
-                    >
-                      <Trash2 size={14} />
-                    </button>
                   )}
                 </div>
               );
@@ -313,59 +319,63 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span>เพิ่มประเภทเวรใหม่ (เช่น เวรครึ่งวัน, On-call, อบรม)</span>
             </div>
             <div className="add-shift-row">
-              <input
-                type="text"
-                className="input-sm"
-                style={{ flex: '1 1 130px' }}
-                placeholder="ชื่อเวร (เช่น ควงบ่าย)"
-                value={newLabel}
-                onChange={(e) => setNewLabel(e.target.value)}
-                maxLength={18}
-              />
-              <input
-                type="text"
-                className="input-sm"
-                style={{ width: 70 }}
-                placeholder="ย่อ"
-                value={newShort}
-                onChange={(e) => setNewShort(e.target.value)}
-                maxLength={4}
-              />
-              <TimePicker
-                value={newStart}
-                onChange={setNewStart}
-                ariaLabel="เวลาเริ่มเวรใหม่"
-              />
-              <span className="preset-time-lbl">–</span>
-              <TimePicker
-                value={newEnd}
-                onChange={setNewEnd}
-                ariaLabel="เวลาเลิกเวรใหม่"
-              />
-              <div className="input-group add-shift-rate-group">
-                <span className="input-adorn input-currency">฿</span>
+              <div className="add-shift-names">
                 <input
-                  type="number"
-                  min={0}
-                  step={10}
-                  className="input-group-control input-num"
-                  placeholder="ค่าเวร (ถ้ามี)"
-                  value={newRate}
-                  onChange={(e) => setNewRate(e.target.value)}
+                  type="text"
+                  className="input-sm add-shift-label"
+                  placeholder="ชื่อเวร (เช่น ควงบ่าย)"
+                  value={newLabel}
+                  onChange={(e) => setNewLabel(e.target.value)}
+                  maxLength={18}
                 />
-                <button
-                  type="button"
-                  className="unit-toggle-pill"
-                  onClick={() => setNewRateUnit((u) => (u === 'shift' ? 'hour' : 'shift'))}
-                  title="สลับหน่วยค่าเวร (/เวร หรือ /ชม.)"
-                >
-                  {newRateUnit === 'hour' ? '/ชม.' : '/เวร'}
+                <input
+                  type="text"
+                  className="input-sm add-shift-short"
+                  placeholder="ย่อ"
+                  value={newShort}
+                  onChange={(e) => setNewShort(e.target.value)}
+                  maxLength={4}
+                />
+              </div>
+              <div className="add-shift-times">
+                <TimePicker
+                  value={newStart}
+                  onChange={setNewStart}
+                  ariaLabel="เวลาเริ่มเวรใหม่"
+                />
+                <span className="preset-time-sep" aria-hidden="true">–</span>
+                <TimePicker
+                  value={newEnd}
+                  onChange={setNewEnd}
+                  ariaLabel="เวลาเลิกเวรใหม่"
+                />
+              </div>
+              <div className="add-shift-action">
+                <div className="input-group add-shift-rate-group">
+                  <span className="input-adorn input-currency">฿</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={10}
+                    className="input-group-control input-num"
+                    placeholder="ค่าเวร (ถ้ามี)"
+                    value={newRate}
+                    onChange={(e) => setNewRate(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="unit-toggle-pill"
+                    onClick={() => setNewRateUnit((u) => (u === 'shift' ? 'hour' : 'shift'))}
+                    title="สลับหน่วยค่าเวร (/เวร หรือ /ชม.)"
+                  >
+                    {newRateUnit === 'hour' ? '/ชม.' : '/เวร'}
+                  </button>
+                </div>
+                <button type="submit" className="btn-primary add-shift-submit">
+                  <Plus size={14} />
+                  <span>เพิ่มเวร</span>
                 </button>
               </div>
-              <button type="submit" className="btn-primary">
-                <Plus size={14} />
-                <span>เพิ่มเวร</span>
-              </button>
             </div>
           </form>
 
@@ -742,7 +752,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* Profile & Rates Form */}
         <div className="rate-grid">
-          <div className="field">
+          <div className="field field-full-sm">
             <label htmlFor="profName">ชื่อเล่น / ชื่อ</label>
             <div className="input-group">
               <span className="input-adorn" aria-hidden="true">
@@ -758,7 +768,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               />
             </div>
           </div>
-          <div className="field">
+          <div className="field field-full-sm">
             <label htmlFor="profWard">หอผู้ป่วย / วอร์ดหลัก</label>
             <div className="input-group">
               <span className="input-adorn" aria-hidden="true">
@@ -774,7 +784,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               />
             </div>
           </div>
-          <div className="field">
+          <div className="field field-full-sm">
             <label htmlFor="rateBase">เงินเดือนประจำ</label>
             <div className="input-group">
               <span className="input-adorn input-currency">฿</span>
@@ -790,7 +800,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span className="input-suffix">/เดือน</span>
             </div>
           </div>
-          <div className="field">
+          <div className="field field-full-sm">
             <label htmlFor="rateFixed">ค่าประจำตำแหน่ง / พ.ต.ส.</label>
             <div className="input-group">
               <span className="input-adorn input-currency">฿</span>
