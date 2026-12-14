@@ -1,4 +1,4 @@
-import type { AppState, AvatarConfig, CustomShiftRate, ExtraPayItem, MediaGalleryItem, PayRates, ScheduleMap } from '../types';
+import type { AppState, AvatarConfig, BgConfig, CustomShiftRate, ExtraPayItem, MediaGalleryItem, PayRates, ScheduleMap } from '../types';
 import { DEFAULT_PRESETS, makeShiftFromPreset, toDateStr } from './schedule';
 
 export const DATA_KEY = 'nurseshift_personal_v3';
@@ -77,6 +77,37 @@ export function sanitizePayRates(raw: unknown, defaults: PayRates): PayRates {
   };
 }
 
+export function sanitizeBgConfig(raw: unknown, defaults: BgConfig): BgConfig {
+  if (!raw || typeof raw !== 'object') return { ...defaults };
+  const b = raw as Record<string, unknown>;
+  const position = b.position === 'top' || b.position === 'bottom' ? b.position : 'center';
+  const fit = b.fit === 'contain' ? 'contain' : 'cover';
+  const rawScale = Number(b.scale);
+  const scale = Number.isFinite(rawScale) ? Math.max(40, Math.min(250, Math.round(rawScale))) : 100;
+  const rawPosX = Number(b.posX);
+  const posX = Number.isFinite(rawPosX) ? Math.max(0, Math.min(100, Math.round(rawPosX * 10) / 10)) : 50;
+  const defaultPosY = position === 'top' ? 0 : position === 'bottom' ? 100 : 50;
+  const rawPosY = b.posY !== undefined ? Number(b.posY) : defaultPosY;
+  const posY = Number.isFinite(rawPosY)
+    ? Math.max(0, Math.min(100, Math.round(rawPosY * 10) / 10))
+    : defaultPosY;
+
+  return {
+    type:
+      b.type === 'preset' || b.type === 'gallery' || b.type === 'image' || b.type === 'none'
+        ? b.type
+        : defaults.type,
+    value: typeof b.value === 'string' ? b.value : defaults.value,
+    position,
+    opacity: b.opacity !== undefined && Number.isFinite(Number(b.opacity)) ? Number(b.opacity) : defaults.opacity,
+    blur: b.blur !== undefined && Number.isFinite(Number(b.blur)) ? Number(b.blur) : defaults.blur,
+    fit,
+    scale,
+    posX,
+    posY,
+  };
+}
+
 export function createDefaultAppState(): AppState {
   return {
     profile: { name: '', ward: 'ICU', avatar: { type: 'preset', value: 'kitty' } },
@@ -95,7 +126,17 @@ export function createDefaultAppState(): AppState {
     alarmOffset: 120,
     hideIncome: false,
     presets: DEFAULT_PRESETS.map((p) => ({ ...p })),
-    bg: { type: 'none', value: '', position: 'center', opacity: 35, blur: 0 },
+    bg: {
+      type: 'none',
+      value: '',
+      position: 'center',
+      opacity: 35,
+      blur: 0,
+      fit: 'cover',
+      scale: 100,
+      posX: 50,
+      posY: 50,
+    },
   };
 }
 
@@ -122,7 +163,7 @@ export function loadAppState(): AppState {
           alarmOffset: p.alarmOffset !== undefined ? Number(p.alarmOffset) || 0 : defaults.alarmOffset,
           hideIncome: p.hideIncome !== undefined ? Boolean(p.hideIncome) : defaults.hideIncome,
           presets: Array.isArray(p.presets) && p.presets.length ? p.presets : defaults.presets,
-          bg: p.bg ? { ...defaults.bg, ...p.bg } : defaults.bg,
+          bg: sanitizeBgConfig(p.bg, defaults.bg),
         };
       }
     }
@@ -186,6 +227,10 @@ export function getBackupSnapshot(state: AppState): AppState {
     position: state.bg.position || 'center',
     opacity: state.bg.opacity ?? 35,
     blur: state.bg.blur ?? 0,
+    fit: state.bg.fit || 'cover',
+    scale: state.bg.scale ?? 100,
+    posX: state.bg.posX ?? 50,
+    posY: state.bg.posY ?? 50,
   };
   const rawAv = state.profile.avatar;
   const cleanAvatar: AvatarConfig =
@@ -324,6 +369,9 @@ export async function parseBackupFile(
   if (data.bg !== undefined && !isPlainObject(data.bg)) {
     return { ok: false, error: 'ข้อมูลพื้นหลัง (bg) ในไฟล์ไม่ถูกต้อง' };
   }
+  if (data.bg !== undefined) {
+    data.bg = sanitizeBgConfig(data.bg, createDefaultAppState().bg);
+  }
 
   return { ok: true, data: data as Partial<AppState> };
 }
@@ -435,34 +483,55 @@ export const MediaDB = {
   avatars: makeMediaStore('avatars', avatarFallbackMem),
 };
 
-export function compressBgImage(file: File): Promise<string> {
+function loadImageFromFile(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('อ่านไฟล์รูปไม่สำเร็จ'));
     reader.onload = (e) => {
       const img = new Image();
       img.onerror = () => reject(new Error('ไฟล์รูปภาพไม่รองรับ'));
-      img.onload = () => {
-        const maxW = 1600;
-        let w = img.width;
-        let h = img.height;
-        if (w > maxW) {
-          h = Math.round(h * (maxW / w));
-          w = maxW;
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('เบราว์เซอร์ไม่รองรับการบีบอัดรูปภาพ'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.85));
-      };
+      img.onload = () => resolve(img);
       img.src = String(e.target?.result || '');
     };
     reader.readAsDataURL(file);
   });
+}
+
+function drawRotatedCompressedImage(
+  img: HTMLImageElement,
+  maxSide: number,
+  rotation = 0,
+  quality = 0.85
+): string {
+  const normRot = ((Math.round(rotation / 90) * 90) % 360 + 360) % 360;
+  const swap = normRot === 90 || normRot === 270;
+  const srcW = swap ? img.height : img.width;
+  const srcH = swap ? img.width : img.height;
+  const scale = Math.min(1, maxSide / Math.max(srcW, srcH, 1));
+  const outW = Math.max(1, Math.round(srcW * scale));
+  const outH = Math.max(1, Math.round(srcH * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('เบราว์เซอร์ไม่รองรับการบีบอัดรูปภาพ');
+  }
+  ctx.translate(outW / 2, outH / 2);
+  ctx.rotate((normRot * Math.PI) / 180);
+  const drawW = Math.round(img.width * scale);
+  const drawH = Math.round(img.height * scale);
+  ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
+export async function compressBgImage(file: File, rotation = 0): Promise<string> {
+  const img = await loadImageFromFile(file);
+  return drawRotatedCompressedImage(img, 1600, rotation, 0.85);
+}
+
+export async function compressOriginalAvatar(file: File): Promise<string> {
+  const img = await loadImageFromFile(file);
+  return drawRotatedCompressedImage(img, 1024, 0, 0.86);
 }

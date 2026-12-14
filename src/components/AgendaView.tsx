@@ -25,7 +25,7 @@ import {
   THAI_MONTHS,
   toDateStr,
 } from '../utils/schedule';
-import { resolveBgLayerStyle } from './CalendarView';
+import { BgLayer, hasActiveBg } from './BgLayer';
 import { ShiftIcon } from './ShiftIcon';
 
 export interface AgendaViewProps {
@@ -62,8 +62,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     return toDateStr(now.getFullYear(), now.getMonth(), now.getDate());
   }, []);
 
-  const bgStyle = useMemo(
-    () => resolveBgLayerStyle(bg, wallpaperGallery),
+  const hasBg = useMemo(
+    () => hasActiveBg(bg, wallpaperGallery),
     [bg, wallpaperGallery]
   );
 
@@ -99,8 +99,10 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   }, [year, month, schedule, todayStr]);
 
   return (
-    <section className={`cal-card agenda-card glass-card ${bgStyle ? 'has-bg' : ''}`} aria-label="รายการตารางเวรแบบเรียงวัน">
-      {bgStyle && <div className="cal-bg-layer" style={bgStyle} aria-hidden="true" />}
+    <section className={`cal-card agenda-card glass-card ${hasBg ? 'has-bg' : ''}`} aria-label="รายการตารางเวรแบบเรียงวัน">
+      {hasBg && (
+        <BgLayer bg={bg} wallpaperGallery={wallpaperGallery} className="cal-bg-layer" />
+      )}
 
       <div className="cal-inner">
         <div className="cal-topbar">

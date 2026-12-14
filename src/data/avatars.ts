@@ -1,4 +1,4 @@
-import type { AvatarConfig, MediaGalleryItem } from '../types';
+import type { AvatarAdjustState, AvatarConfig, MediaGalleryItem } from '../types';
 
 export interface KawaiiAvatarPreset {
   id: string;
@@ -63,5 +63,52 @@ export function cropAvatarFile(file: File): Promise<string> {
       img.src = String(e.target?.result || '');
     };
     reader.readAsDataURL(file);
+  });
+}
+
+export function renderAdjustedAvatar(
+  imgSrc: string,
+  adjust: AvatarAdjustState,
+  bgColor = '#fce8ec'
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onerror = () => reject(new Error('ไฟล์รูปภาพไม่รองรับ'));
+    img.onload = () => {
+      const size = 512;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('เบราว์เซอร์ไม่รองรับการครอปรูปภาพ'));
+        return;
+      }
+
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, size, size);
+
+      const normRot = ((Math.round((adjust.rotation || 0) / 90) * 90) % 360 + 360) % 360;
+      const swap = normRot === 90 || normRot === 270;
+      const effW = swap ? img.height : img.width;
+      const effH = swap ? img.width : img.height;
+      const baseScale = Math.max(size / Math.max(effW, 1), size / Math.max(effH, 1));
+      const userScale = Math.max(0.5, Math.min(3, adjust.scale || 1));
+      const totalScale = baseScale * userScale;
+
+      ctx.save();
+      ctx.translate(
+        size / 2 + (adjust.offsetX || 0) * size,
+        size / 2 + (adjust.offsetY || 0) * size
+      );
+      ctx.rotate((normRot * Math.PI) / 180);
+      ctx.scale(totalScale, totalScale);
+      ctx.drawImage(img, -img.width / 2, -img.height / 2);
+      ctx.restore();
+
+      resolve(canvas.toDataURL('image/jpeg', 0.88));
+    };
+    img.src = imgSrc;
   });
 }

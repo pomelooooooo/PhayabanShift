@@ -2,7 +2,7 @@
 
 > เอกสารอ้างอิงกลางสำหรับโปรเจกต์ **PhayabanShift** (Personal Nurse Shift Scheduler PWA)  
 > ใช้สำหรับอ้างอิงโครงสร้างโค้ด, Data Schema, Design System, กฎเหล็กห้ามทำพัง (Critical Invariants) และขั้นตอน Release ในทุกรอบที่มีการอัปเดต  
-> **Last Updated**: 2026-12-14 (Latest commit: `a08ba54`)
+> **Last Updated**: 2026-12-14 (Latest commit: `f280d53`)
 
 ---
 
@@ -76,15 +76,17 @@ nurse-shift-scheduler/
     └── components/
         ├── LoadingSplash.tsx         # 1.6s Zero-Text Orbital 6-Avatar Cascade + Center App Icon + Circular Portal Reveal
         ├── HeaderNav.tsx             # Floating Topbar + Mobile Bottom Tab Bar (layoutId="nav-active-capsule") + Theme Popover
-        ├── CalendarView.tsx          # Monthly grid, swipe month (drag="x"), sliding brush pill, quick-paint & drag-paint
-        ├── AgendaView.tsx            # List view of shifts per month
+        ├── CalendarView.tsx          # Monthly grid, swipe month (drag="x"), sliding brush pill, quick-paint & drag-paint, BgLayer
+        ├── AgendaView.tsx            # List view of shifts per month + BgLayer
         ├── AnnualView.tsx            # 12-month SVG bar chart, KPI cards, AnimatedNumber, mobile/desktop summary
         ├── SidePanel.tsx             # Next shift countdown, Notification settings (GlassSelect), Monthly Payslip summary
-        ├── SettingsView.tsx          # Shift presets + custom shift rates, Wallpaper studio, Avatar studio, Profile & Extra Pay items, ICS/JSON
+        ├── SettingsView.tsx          # Shift presets + custom shift rates, Wallpaper studio (pan/zoom/fit), Avatar studio (resize/crop), Profile & Extra Pay items, ICS/JSON
+        ├── BgLayer.tsx               # Reusable responsive background renderer (cover/contain, 40–250% scale, posX/posY)
+        ├── ImageAdjustModal.tsx      # Liquid Glass image resize/zoom/pan/rotate modal (drag, pinch-to-zoom, wheel, slider)
         ├── DayDetailModal.tsx        # iOS pull-to-dismiss bottom sheet, shift editor, TimePicker, GlassSelect, Fluid Checklist
         ├── PatternModal.tsx          # Repeating shift pattern filler (preserves notes/checklists/reminders), 7-col day picker
         ├── GlassSelect.tsx           # Reusable 2026 Liquid Glass Select (Desktop Popover + Mobile Pull-to-Dismiss Sheet)
-        ├── TimePicker.tsx            # Custom Liquid Glass 30-min time selector
+        ├── TimePicker.tsx            # Custom Liquid Glass 15-min time selector (00/15/30/45 + quick times + custom minute)
         ├── AnimatedNumber.tsx        # Spring rolling number ticker (useSpring + useTransform) + privacy mask
         └── ShiftIcon.tsx             # Lucide icon mapper for shift presets
 ```
@@ -154,17 +156,18 @@ export interface PayRates {
    - หมายเหตุ iOS: หากเปลี่ยน `apple-mobile-web-app-status-bar-style` ในอนาคต ไอคอนที่ติดตั้งบนหน้าจอโฮมเดิมจะแคชค่าเก่าไว้ ต้องลบและ Add to Home Screen ใหม่
 5. **iOS Home Screen App Icon**:
    - iOS Safari ไม่รองรับ `.svg` สำหรับ `apple-touch-icon` ต้องคงไฟล์ PNG `/apple-touch-icon.png` (180×180) และ `./icons/icon-192.png` ไว้เสมอ
-6. **ลำดับชั้น `z-index` ทั้งแอป (Z-Index Stack)**:
+6. **ลำดับชั้น `z-index` ทั้งแอป (Z-Index Stack — ตรวจสอบจากโค้ดจริง)**:
    - `body::before` (Aurora Canvas): `-1`
    - `.app-shell::before` (Mobile Top Status-Bar Scrim): `35`
    - `.topbar`: `40`
    - `.segmented` (Mobile Floating Bottom Bar): `55`
    - `.popover` (Theme Picker): `60`
-   - `.modal-backdrop` (`DayDetailModal` / `PatternModal`): `200`
-   - `.tp-popover` (`TimePicker`) / `.toast`: `220`
+   - `.modal-backdrop` (`DayDetailModal` / `PatternModal`): `120`
+   - `.toast`: `200`
    - `.gs-popover` / `.gs-backdrop` (`GlassSelect`): `320`
    - `.loading-splash`: `900`
    - `.splash-portal-outer` / `.splash-portal-inner`: `910`
+   - `.tp-popover` (`TimePicker`): `1400` (inline style ใน `TimePicker.tsx` ทับ CSS `220`)
 7. **Touch Gestures ห้ามชนกันบนมือถือ**:
    - `CalendarView`: เปิด `drag="x"` เปลี่ยนเดือน **เฉพาะเมื่อ `activeBrush === 'select'`** เท่านั้น เพื่อไม่ให้ชนกับการลากนิ้วระบายเวร
    - `DayDetailModal` / `PatternModal` / `GlassSelect`: เปิด `drag="y"` ลากปิด Bottom Sheet เฉพาะบนจอ `<= 768px` โดยใช้ `dragListener={false}` + `useDragControls()` ผูกเฉพาะที่ Grab Handle / Header เท่านั้น เพื่อไม่ให้ชนกับการเลื่อน Scroll เนื้อหาข้างใน
@@ -172,6 +175,9 @@ export interface PayRates {
    - ใน `@media (max-width: 768px)` ทุก Input (`.input-field`, `.select-field`, `.input-sm`, `.input-group-control`) ต้องมี `font-size: 16px`
 9. **Circular Portal Reveal Compatibility**:
    - `LoadingSplash` ใช้ `@property --splash-hole` (`0vmax → 85vmax`) ควบคู่กับ `radial-gradient` mask บนตัว `.loading-splash` เอง (ไม่แตะ `clip-path` ของ `.app-shell`) และตรวจ `CSS.registerProperty` เพื่อ Fallback ไป `clip-path: circle(...)` บนเบราว์เซอร์เก่าอัตโนมัติ
+10. **Mobile Layout Symmetry (`<= 768px`, `<= 640px`, `<= 480px`, `<= 430px`)**:
+   - คู่ `TimePicker` เริ่ม–จบเวรทั้ง 3 จุด (`.preset-times-wrap`, `.add-shift-times`, `.shift-time-range`) ต้องใช้ 1-row CSS Grid `minmax(0, 1fr) auto minmax(0, 1fr)` (50/50 ไม่มีวันตกบรรทัด) และย้ายป้ายชั่วโมงไปอยู่แถวหัว `.preset-main`
+   - แถวปุ่มท้าย Modal, แถว Upload/URL, ฟอร์ม Extra Pay, หัวปฏิทิน (`<= 430px`), และปุ่มแจ้งเตือนต้องจัด Grid สมมาตรความสูงเท่ากัน
 
 ---
 
@@ -208,3 +214,5 @@ export interface PayRates {
 - `80c6c30`: แก้แถบขาวหลัง iOS Dynamic Island (`black-translucent`, `body::before` fixed aurora, dynamic pastel `theme-color`, `sw.js` v5)
 - `5b9963b`: ยกระดับ UI Controls ยุค 2026 — ปุ่ม Pill, Soft-Inset Inputs พร้อม `฿`/หน่วย, `GlassSelect` แทน Native `<select>` ทั้งหมด, iOS 26 Filled-Track Slider
 - `a08ba54`: เพิ่มระบบแก้ไข/เพิ่มค่าเวรทุกประเภท (เวรเช้า, OT `/ชม.`|`/เวร`, เวรสร้างเอง) และค่าอื่นๆ รายเดือน (`+ รายรับ` / `− รายหัก` + Quick Chips + Toggle Switch)
+- `f280d53`: ปรับความสมมาตร Mobile UI Layout ครบทั้ง 9 จุด (คู่เวลาเริ่ม–จบ 50/50 แถวเดียว, Grid ปุ่ม/ฟอร์มสมมาตร) และเพิ่มเอกสาร `PROJECT_KNOWLEDGE.md`
+- **Local (Uncommitted)**: เพิ่มระบบปรับขนาด ย่อ–ขยาย จัดตำแหน่ง และหมุนรูปอัปโหลดจากอุปกรณ์ (`ImageAdjustModal.tsx`, `BgLayer.tsx`) ทั้งพื้นหลังปฏิทิน (40%–250%, เต็มกรอบ/พอดีรูป, ลากบนพรีวิวสด) และรูปโปรไฟล์ (50%–300%, เก็บต้นฉบับใน IndexedDB เพื่อปรับซ้ำได้)

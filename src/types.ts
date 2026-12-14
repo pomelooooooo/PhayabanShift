@@ -85,12 +85,18 @@ export interface UserProfile {
 
 export type BgPosition = 'top' | 'center' | 'bottom';
 
+export type BgFitMode = 'cover' | 'contain';
+
 export interface BgConfig {
   type: 'none' | 'preset' | 'gallery' | 'image';
   value: string;
   position: BgPosition;
   opacity: number;
   blur: number;
+  fit?: BgFitMode;
+  scale?: number; // 40 - 250 (%)
+  posX?: number;  // 0 - 100 (%)
+  posY?: number;  // 0 - 100 (%)
 }
 
 export type ThemePresetId = 'peach' | 'sakura' | 'matcha' | 'lilac' | 'sky' | 'butter' | 'custom';
@@ -101,9 +107,18 @@ export interface ThemeConfig {
   mode: 'light' | 'dark';
 }
 
+export interface AvatarAdjustState {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  rotation: number;
+}
+
 export interface MediaGalleryItem {
   id: string;
   dataUrl: string;
+  originalDataUrl?: string;
+  adjust?: AvatarAdjustState;
   createdAt: number;
 }
 

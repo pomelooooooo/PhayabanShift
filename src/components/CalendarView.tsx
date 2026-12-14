@@ -17,7 +17,6 @@ import type {
   ScheduleMap,
   ShiftPreset,
 } from '../types';
-import { BG_POS_MAP, BG_PRESETS } from '../data/themes';
 import {
   calcDayHours,
   fmtH,
@@ -27,6 +26,7 @@ import {
   toDateStr,
 } from '../utils/schedule';
 import { ShiftIcon } from './ShiftIcon';
+import { BgLayer, hasActiveBg } from './BgLayer';
 
 export interface CalendarViewProps {
   year: number;
@@ -45,45 +45,6 @@ export interface CalendarViewProps {
   onClearMonth: () => void;
   onOpenDay: (dateStr: string) => void;
   onPaintDay: (dateStr: string, brush: string) => void;
-}
-
-export function resolveBgLayerStyle(
-  bg: BgConfig,
-  wallpaperGallery: MediaGalleryItem[]
-): React.CSSProperties | null {
-  if (!bg || bg.type === 'none' || !bg.value) return null;
-
-  let backgroundImage = '';
-  if (bg.type === 'preset') {
-    backgroundImage = BG_PRESETS[bg.value] || '';
-  } else if (bg.type === 'gallery') {
-    const found = wallpaperGallery.find((item) => item.id === bg.value);
-    if (found?.dataUrl) {
-      backgroundImage = `url("${found.dataUrl}")`;
-    }
-  } else if (bg.type === 'image') {
-    backgroundImage = `url("${bg.value}")`;
-  }
-
-  if (!backgroundImage) return null;
-
-  const blurPx = Number(bg.blur) || 0;
-  const rawOpacity = Number.isFinite(bg.opacity)
-    ? bg.opacity > 1
-      ? bg.opacity / 100
-      : bg.opacity
-    : 0.35;
-  const opacity = Math.max(0.05, Math.min(1, rawOpacity));
-
-  return {
-    backgroundImage,
-    backgroundPosition: BG_POS_MAP[bg.position] || 'center center',
-    backgroundSize: 'cover',
-    backgroundRepeat: 'no-repeat',
-    opacity,
-    filter: blurPx > 0 ? `blur(${blurPx}px)` : undefined,
-    transform: blurPx > 0 ? 'scale(1.04)' : undefined,
-  };
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
@@ -137,8 +98,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     return toDateStr(now.getFullYear(), now.getMonth(), now.getDate());
   }, []);
 
-  const bgStyle = useMemo(
-    () => resolveBgLayerStyle(bg, wallpaperGallery),
+  const hasBg = useMemo(
+    () => hasActiveBg(bg, wallpaperGallery),
     [bg, wallpaperGallery]
   );
 
@@ -200,8 +161,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   };
 
   return (
-    <section className={`cal-card glass-card ${bgStyle ? 'has-bg' : ''}`} aria-label="ปฏิทินตารางเวรรายเดือน">
-      {bgStyle && <div className="cal-bg-layer" style={bgStyle} aria-hidden="true" />}
+    <section className={`cal-card glass-card ${hasBg ? 'has-bg' : ''}`} aria-label="ปฏิทินตารางเวรรายเดือน">
+      {hasBg && (
+        <BgLayer bg={bg} wallpaperGallery={wallpaperGallery} className="cal-bg-layer" />
+      )}
 
       <div className="cal-inner">
         <div className="cal-topbar">

@@ -1,11 +1,15 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   CalendarPlus,
   Clock,
+  Crop,
   Download,
   Image as ImageIcon,
   MapPin,
+  Maximize2,
+  Minimize2,
+  Move,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -15,9 +19,12 @@ import {
   User,
   UserCircle2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type {
   BgConfig,
+  BgFitMode,
   BgPosition,
   CustomShiftRate,
   ExtraPayItem,
@@ -32,7 +39,7 @@ import { KAWAII_AVATARS, resolveAvatarSrc } from '../data/avatars';
 import { calcShiftHours, fmtH, fmtMoney, THAI_MONTHS } from '../utils/schedule';
 import { ShiftIcon } from './ShiftIcon';
 import { TimePicker } from './TimePicker';
-import { resolveBgLayerStyle } from './CalendarView';
+import { BgLayer, getBgPosYDefault, hasActiveBg } from './BgLayer';
 
 export interface SettingsViewProps {
   year: number;
@@ -54,12 +61,14 @@ export interface SettingsViewProps {
   wallpaperGallery: MediaGalleryItem[];
   onBgChange: (next: BgConfig) => void;
   onUploadWallpapers: (files: FileList | File[]) => void;
+  onAdjustWallpaper: () => void;
   onDeleteWallpaper: (id: string) => void;
 
   profile: UserProfile;
   avatarGallery: MediaGalleryItem[];
   onProfileChange: (next: UserProfile) => void;
   onUploadAvatars: (files: FileList | File[]) => void;
+  onAdjustAvatar: () => void;
   onDeleteAvatar: (id: string) => void;
 
   rates: PayRates;
@@ -110,11 +119,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   wallpaperGallery,
   onBgChange,
   onUploadWallpapers,
+  onAdjustWallpaper,
   onDeleteWallpaper,
   profile,
   avatarGallery,
   onProfileChange,
   onUploadAvatars,
+  onAdjustAvatar,
   onDeleteAvatar,
   rates,
   onRatesChange,
@@ -140,9 +151,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     bg.type === 'image' && bg.value && !bg.value.startsWith('data:') ? bg.value : ''
   );
   const [isDraggingBg, setIsDraggingBg] = useState(false);
+  const previewPanRef = useRef<{ x: number; y: number } | null>(null);
 
-  const previewBgStyle = resolveBgLayerStyle(bg, wallpaperGallery);
+  const hasBg = hasActiveBg(bg, wallpaperGallery);
+  const isImageBg = (bg.type === 'gallery' || bg.type === 'image') && hasBg;
+  const bgScalePct = Math.max(40, Math.min(250, Math.round(bg.scale ?? 100)));
+  const bgFit: BgFitMode = bg.fit === 'contain' ? 'contain' : 'cover';
   const currentAvatarSrc = resolveAvatarSrc(profile.avatar, avatarGallery);
+  const isCustomGalleryAvatar =
+    profile.avatar?.type === 'gallery' &&
+    Boolean(avatarGallery.find((item) => item.id === profile.avatar.value));
 
   const customWorkPresets = presets.filter((p) => !p.builtin && p.hasTime);
   const extraItems = rates.extraItems || [];
@@ -168,7 +186,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleApplyBgUrl = () => {
     const trimmed = bgUrlInput.trim();
     if (!trimmed) return;
-    onBgChange({ ...bg, type: 'image', value: trimmed });
+    onBgChange({
+      ...bg,
+      type: 'image',
+      value: trimmed,
+      fit: 'cover',
+      scale: 100,
+      posX: 50,
+      posY: 50,
+    });
+  };
+
+  const handlePreviewPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isImageBg) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    previewPanRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handlePreviewPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isImageBg || !previewPanRef.current) return;
+    const dx = e.clientX - previewPanRef.current.x;
+    const dy = e.clientY - previewPanRef.current.y;
+    previewPanRef.current = { x: e.clientX, y: e.clientY };
+    const curX = bg.posX ?? 50;
+    const curY = bg.posY ?? getBgPosYDefault(bg.position);
+    const nextX = Math.max(0, Math.min(100, Math.round((curX - dx * 0.45) * 10) / 10));
+    const nextY = Math.max(0, Math.min(100, Math.round((curY - dy * 0.45) * 10) / 10));
+    const nextPos: BgPosition = nextY <= 25 ? 'top' : nextY >= 75 ? 'bottom' : 'center';
+    onBgChange({ ...bg, posX: nextX, posY: nextY, position: nextPos });
+  };
+
+  const handlePreviewPointerUp = () => {
+    previewPanRef.current = null;
   };
 
   const handleDropBg = (e: React.DragEvent) => {
@@ -409,18 +458,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <span className="card-sub">ลากรูปมาวางหรือเลือกจากคลัง</span>
           </div>
 
-          {/* Live Mini Preview with Drag & Drop */}
+          {/* Live Mini Preview with Drag & Drop + Pan */}
           <div
-            className={`bg-preview-box${isDraggingBg ? ' drag-over' : ''}`}
+            className={`bg-preview-box${isDraggingBg ? ' drag-over' : ''}${isImageBg ? ' is-draggable' : ''}`}
             onDragOver={(e) => {
               e.preventDefault();
               setIsDraggingBg(true);
             }}
             onDragLeave={() => setIsDraggingBg(false)}
             onDrop={handleDropBg}
+            onPointerDown={handlePreviewPointerDown}
+            onPointerMove={handlePreviewPointerMove}
+            onPointerUp={handlePreviewPointerUp}
+            onPointerCancel={handlePreviewPointerUp}
           >
-            {previewBgStyle && (
-              <div className="bg-layer" style={previewBgStyle} />
+            {hasBg && (
+              <BgLayer bg={bg} wallpaperGallery={wallpaperGallery} className="bg-layer" />
             )}
             <div className="bg-preview-sample">
               <div className="bg-preview-tile">
@@ -436,6 +489,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span className="badge b-night">ดึก</span>
               </div>
             </div>
+            {isImageBg && (
+              <span className="bg-preview-hint">
+                <Move size={11} />
+                <span>ลากเพื่อจัดตำแหน่ง</span>
+              </span>
+            )}
           </div>
 
           <div className="upload-row">
@@ -455,6 +514,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 }}
               />
             </label>
+            {isImageBg && (
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={onAdjustWallpaper}
+              >
+                <Crop size={14} />
+                <span>ปรับขนาด / จัดตำแหน่ง</span>
+              </button>
+            )}
             {bg.type !== 'none' && (
               <button
                 type="button"
@@ -575,7 +644,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     key={pos.id}
                     type="button"
                     className={`bg-pos-btn${active ? ' active' : ''}`}
-                    onClick={() => onBgChange({ ...bg, position: pos.id })}
+                    onClick={() =>
+                      onBgChange({
+                        ...bg,
+                        position: pos.id,
+                        posX: 50,
+                        posY: getBgPosYDefault(pos.id),
+                      })
+                    }
                   >
                     {active && (
                       <motion.span
@@ -591,6 +667,107 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               })}
             </div>
           </div>
+
+          {/* Image Fit & Resize Controls (when using an image wallpaper) */}
+          {isImageBg && (
+            <>
+              <div className="field">
+                <label>การจัดวางรูปพื้นหลัง</label>
+                <div className="bg-fit-segmented">
+                  <button
+                    type="button"
+                    className={`bg-pos-btn${bgFit === 'cover' ? ' active' : ''}`}
+                    onClick={() => onBgChange({ ...bg, fit: 'cover' })}
+                  >
+                    {bgFit === 'cover' && (
+                      <motion.span
+                        layoutId="bg-fit-pill"
+                        className="bg-pos-pill"
+                        transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Maximize2 size={12} />
+                    <span>เต็มกรอบ</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`bg-pos-btn${bgFit === 'contain' ? ' active' : ''}`}
+                    onClick={() => onBgChange({ ...bg, fit: 'contain' })}
+                  >
+                    {bgFit === 'contain' && (
+                      <motion.span
+                        layoutId="bg-fit-pill"
+                        className="bg-pos-pill"
+                        transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Minimize2 size={12} />
+                    <span>พอดีรูป</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="slider-group">
+                <div className="slider-head">
+                  <span>ขนาดรูป (ย่อ / ขยาย)</span>
+                  <div className="bg-scale-head-right">
+                    {bgScalePct !== 100 && (
+                      <button
+                        type="button"
+                        className="bg-scale-reset-btn"
+                        onClick={() => onBgChange({ ...bg, scale: 100, posX: 50, posY: 50 })}
+                      >
+                        รีเซ็ต
+                      </button>
+                    )}
+                    <span className="slider-badge">{bgScalePct}%</span>
+                  </div>
+                </div>
+                <div className="img-adjust-zoom-row">
+                  <button
+                    type="button"
+                    className="btn-icon img-adjust-step-btn"
+                    onClick={() =>
+                      onBgChange({ ...bg, scale: Math.max(40, bgScalePct - 10) })
+                    }
+                    aria-label="ย่อรูปพื้นหลัง"
+                    title="ย่อรูป"
+                  >
+                    <ZoomOut size={14} />
+                  </button>
+                  <input
+                    type="range"
+                    className="slider-input"
+                    min={40}
+                    max={250}
+                    value={bgScalePct}
+                    aria-label="ปรับขนาดรูปพื้นหลัง"
+                    style={
+                      {
+                        '--range-pct': `${Math.max(0, Math.min(100, ((bgScalePct - 40) / 210) * 100))}%`,
+                      } as React.CSSProperties
+                    }
+                    onChange={(e) =>
+                      onBgChange({ ...bg, scale: Number(e.target.value) })
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn-icon img-adjust-step-btn"
+                    onClick={() =>
+                      onBgChange({ ...bg, scale: Math.min(250, bgScalePct + 10) })
+                    }
+                    aria-label="ขยายรูปพื้นหลัง"
+                    title="ขยายรูป"
+                  >
+                    <ZoomIn size={14} />
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
 
           {/* Opacity & Blur Sliders */}
           <div className="slider-group">
@@ -650,22 +827,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="avatar-studio-actions">
               <strong style={{ fontSize: 13 }}>รูปโปรไฟล์คาวาอี้ (Avatar Studio)</strong>
               <span className="card-sub">เลือกตัวละครน่ารัก หรืออัปโหลดรูปตัวเอง</span>
-              <label className="file-label" style={{ padding: '5px 11px', fontSize: 12 }}>
-                <Upload size={13} />
-                <span>อัปโหลดรูปโปรไฟล์</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="sr-file-input"
-                  onChange={(e) => {
-                    if (e.target.files?.length) {
-                      onUploadAvatars(e.target.files);
-                      e.target.value = '';
-                    }
-                  }}
-                />
-              </label>
+              <div className="avatar-studio-btn-row">
+                <label className="file-label" style={{ padding: '6px 12px', fontSize: 12 }}>
+                  <Upload size={13} />
+                  <span>อัปโหลดรูปโปรไฟล์</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="sr-file-input"
+                    onChange={(e) => {
+                      if (e.target.files?.length) {
+                        onUploadAvatars(e.target.files);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </label>
+                {isCustomGalleryAvatar && (
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    onClick={onAdjustAvatar}
+                  >
+                    <Crop size={13} />
+                    <span>ปรับขนาดรูปนี้</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 

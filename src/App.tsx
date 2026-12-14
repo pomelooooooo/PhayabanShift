@@ -13,9 +13,10 @@ import type {
   ViewMode,
 } from './types';
 import { applyThemeToDom, loadThemeConfig } from './data/themes';
-import { cropAvatarFile } from './data/avatars';
+import { cropAvatarFile, renderAdjustedAvatar } from './data/avatars';
 import {
   compressBgImage,
+  compressOriginalAvatar,
   exportBackupJson,
   loadAppState,
   MediaDB,
@@ -56,6 +57,9 @@ import { PatternModal } from './components/PatternModal';
 import { AnnualView } from './components/AnnualView';
 import { SettingsView } from './components/SettingsView';
 import { LoadingSplash } from './components/LoadingSplash';
+import { ImageAdjustModal, type WallpaperAdjustResult } from './components/ImageAdjustModal';
+import { resolveBgImageSrc } from './components/BgLayer';
+import type { AvatarAdjustState } from './types';
 
 const MAX_UNDO = 30;
 
@@ -93,6 +97,15 @@ export default function App() {
     text: string;
     tone: 'idle' | 'ok' | 'err';
   }>({ text: '', tone: 'idle' });
+  const [adjustSession, setAdjustSession] = useState<{
+    mode: 'wallpaper' | 'avatar';
+    imageSrc: string;
+    pendingFile?: File;
+    editingId?: string;
+    title?: string;
+    initialWallpaper?: Partial<WallpaperAdjustResult>;
+    initialAvatar?: Partial<AvatarAdjustState>;
+  } | null>(null);
   const [toastMsg, setToastMsg] = useState<string>('');
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -481,11 +494,32 @@ export default function App() {
     showToast('รีเซ็ตเวลาเวรมาตรฐานเรียบร้อย');
   };
 
+  const closeAdjustModal = useCallback(() => {
+    setAdjustSession((prev) => {
+      if (prev?.imageSrc?.startsWith('blob:')) {
+        URL.revokeObjectURL(prev.imageSrc);
+      }
+      return null;
+    });
+  }, []);
+
   // Wallpaper Gallery (IndexedDB)
   const handleUploadWallpapers = async (files: FileList | File[]) => {
     const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
     if (!list.length) {
       showToast('กรุณาเลือกไฟล์รูปภาพ (JPG, PNG, WebP)');
+      return;
+    }
+    if (list.length === 1) {
+      const file = list[0];
+      const objectUrl = URL.createObjectURL(file);
+      setAdjustSession({
+        mode: 'wallpaper',
+        imageSrc: objectUrl,
+        pendingFile: file,
+        title: 'ปรับขนาดและตำแหน่งรูปพื้นหลัง',
+        initialWallpaper: { fit: 'cover', scale: 100, posX: 50, posY: 50, rotation: 0 },
+      });
       return;
     }
     let lastAddedId = '';
@@ -508,10 +542,41 @@ export default function App() {
     if (lastAddedId) {
       setState((prev) => ({
         ...prev,
-        bg: { ...prev.bg, type: 'gallery', value: lastAddedId },
+        bg: {
+          ...prev.bg,
+          type: 'gallery',
+          value: lastAddedId,
+          fit: 'cover',
+          scale: 100,
+          posX: 50,
+          posY: 50,
+        },
       }));
       showToast(`เพิ่มรูปพื้นหลัง ${list.length} รูปแล้ว`);
     }
+  };
+
+  const handleOpenWallpaperAdjust = () => {
+    const src = resolveBgImageSrc(state.bg, wallpaperGallery);
+    if (!src) {
+      showToast('กรุณาเลือกรูปพื้นหลังก่อนปรับขนาด');
+      return;
+    }
+    setAdjustSession({
+      mode: 'wallpaper',
+      imageSrc: src,
+      editingId: state.bg.type === 'gallery' ? state.bg.value : undefined,
+      title: 'ปรับขนาดและตำแหน่งพื้นหลัง',
+      initialWallpaper: {
+        fit: state.bg.fit || 'cover',
+        scale: state.bg.scale ?? 100,
+        posX: state.bg.posX ?? 50,
+        posY:
+          state.bg.posY ??
+          (state.bg.position === 'top' ? 0 : state.bg.position === 'bottom' ? 100 : 50),
+        rotation: 0,
+      },
+    });
   };
 
   const handleDeleteWallpaper = async (id: string) => {
@@ -533,13 +598,33 @@ export default function App() {
       showToast('กรุณาเลือกไฟล์รูปภาพ (JPG, PNG, WebP)');
       return;
     }
+    if (list.length === 1) {
+      try {
+        const originalDataUrl = await compressOriginalAvatar(list[0]);
+        setAdjustSession({
+          mode: 'avatar',
+          imageSrc: originalDataUrl,
+          pendingFile: list[0],
+          title: 'ปรับขนาดและตำแหน่งรูปโปรไฟล์',
+          initialAvatar: { scale: 1, offsetX: 0, offsetY: 0, rotation: 0 },
+        });
+      } catch {
+        showToast('ไม่สามารถเปิดไฟล์รูปภาพได้');
+      }
+      return;
+    }
     let lastAddedId = '';
     for (const file of list) {
       try {
-        const dataUrl = await cropAvatarFile(file);
+        const [dataUrl, originalDataUrl] = await Promise.all([
+          cropAvatarFile(file),
+          compressOriginalAvatar(file),
+        ]);
         const item: MediaGalleryItem = {
           id: `av_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           dataUrl,
+          originalDataUrl,
+          adjust: { scale: 1, offsetX: 0, offsetY: 0, rotation: 0 },
           createdAt: Date.now(),
         };
         await MediaDB.avatars.add(item);
@@ -556,6 +641,118 @@ export default function App() {
         profile: { ...prev.profile, avatar: { type: 'gallery', value: lastAddedId } },
       }));
       showToast(`อัปโหลดรูปโปรไฟล์ ${list.length} รูปแล้ว`);
+    }
+  };
+
+  const handleOpenAvatarAdjust = () => {
+    if (state.profile.avatar?.type !== 'gallery' || !state.profile.avatar.value) {
+      showToast('สามารถปรับขนาดได้กับรูปโปรไฟล์ที่อัปโหลดเอง');
+      return;
+    }
+    const found = avatarGallery.find((x) => x.id === state.profile.avatar.value);
+    if (!found) return;
+    setAdjustSession({
+      mode: 'avatar',
+      imageSrc: found.originalDataUrl || found.dataUrl,
+      editingId: found.id,
+      title: 'ปรับขนาดรูปโปรไฟล์',
+      initialAvatar: found.adjust || { scale: 1, offsetX: 0, offsetY: 0, rotation: 0 },
+    });
+  };
+
+  const handleSaveWallpaperAdjust = async (res: WallpaperAdjustResult) => {
+    if (!adjustSession) return;
+    try {
+      const nextPos: BgConfig['position'] =
+        res.posY <= 25 ? 'top' : res.posY >= 75 ? 'bottom' : 'center';
+
+      if (adjustSession.pendingFile) {
+        const dataUrl = await compressBgImage(adjustSession.pendingFile, res.rotation);
+        const item: MediaGalleryItem = {
+          id: `bg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          dataUrl,
+          createdAt: Date.now(),
+        };
+        await MediaDB.wallpapers.add(item);
+        const updated = await MediaDB.wallpapers.getAll();
+        setWallpaperGallery(updated);
+        setState((prev) => ({
+          ...prev,
+          bg: {
+            ...prev.bg,
+            type: 'gallery',
+            value: item.id,
+            position: nextPos,
+            fit: res.fit,
+            scale: res.scale,
+            posX: res.posX,
+            posY: res.posY,
+          },
+        }));
+        showToast('บันทึกรูปพื้นหลังและขนาดเรียบร้อย');
+      } else {
+        if (adjustSession.editingId && res.rotation !== 0) {
+          const existing = wallpaperGallery.find((x) => x.id === adjustSession.editingId);
+          if (existing) {
+            const resp = await fetch(existing.dataUrl);
+            const blob = await resp.blob();
+            const file = new File([blob], 'wallpaper.jpg', { type: blob.type || 'image/jpeg' });
+            const rotatedUrl = await compressBgImage(file, res.rotation);
+            await MediaDB.wallpapers.add({ ...existing, dataUrl: rotatedUrl });
+            setWallpaperGallery(await MediaDB.wallpapers.getAll());
+          }
+        }
+        setState((prev) => ({
+          ...prev,
+          bg: {
+            ...prev.bg,
+            position: nextPos,
+            fit: res.fit,
+            scale: res.scale,
+            posX: res.posX,
+            posY: res.posY,
+          },
+        }));
+        showToast('บันทึกขนาดและตำแหน่งพื้นหลังแล้ว');
+      }
+    } catch {
+      showToast('ไม่สามารถบันทึกรูปพื้นหลังได้');
+    } finally {
+      closeAdjustModal();
+    }
+  };
+
+  const handleSaveAvatarAdjust = async (res: AvatarAdjustState) => {
+    if (!adjustSession) return;
+    try {
+      const rootBg =
+        typeof window !== 'undefined'
+          ? getComputedStyle(document.documentElement).getPropertyValue('--accent-soft').trim() ||
+            '#fce8ec'
+          : '#fce8ec';
+      const dataUrl = await renderAdjustedAvatar(adjustSession.imageSrc, res, rootBg);
+      const existing = adjustSession.editingId
+        ? avatarGallery.find((x) => x.id === adjustSession.editingId)
+        : undefined;
+      const item: MediaGalleryItem = {
+        id: existing ? existing.id : `av_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        dataUrl,
+        originalDataUrl: existing ? existing.originalDataUrl || adjustSession.imageSrc : adjustSession.imageSrc,
+        adjust: res,
+        createdAt: existing ? existing.createdAt : Date.now(),
+      };
+      await MediaDB.avatars.add(item);
+      const updated = await MediaDB.avatars.getAll();
+      setAvatarGallery(updated);
+      setState((prev) => ({
+        ...prev,
+        profile: { ...prev.profile, avatar: { type: 'gallery', value: item.id } },
+      }));
+      showToast('บันทึกรูปโปรไฟล์เรียบร้อย');
+    } catch {
+      showToast('ไม่สามารถบันทึกรูปโปรไฟล์ได้');
+    } finally {
+      closeAdjustModal();
     }
   };
 
@@ -835,6 +1032,7 @@ export default function App() {
               setState((prev) => ({ ...prev, bg: next }))
             }
             onUploadWallpapers={handleUploadWallpapers}
+            onAdjustWallpaper={handleOpenWallpaperAdjust}
             onDeleteWallpaper={handleDeleteWallpaper}
             profile={state.profile}
             avatarGallery={avatarGallery}
@@ -842,6 +1040,7 @@ export default function App() {
               setState((prev) => ({ ...prev, profile: next }))
             }
             onUploadAvatars={handleUploadAvatars}
+            onAdjustAvatar={handleOpenAvatarAdjust}
             onDeleteAvatar={handleDeleteAvatar}
             rates={state.rates}
             onRatesChange={(next: PayRates) =>
@@ -889,6 +1088,19 @@ export default function App() {
         presets={state.presets}
         onClose={() => setPatternOpen(false)}
         onApply={handleApplyPattern}
+      />
+
+      {/* Image Resize / Crop / Zoom Modal */}
+      <ImageAdjustModal
+        isOpen={Boolean(adjustSession)}
+        mode={adjustSession?.mode || 'wallpaper'}
+        imageSrc={adjustSession?.imageSrc || ''}
+        title={adjustSession?.title}
+        initialWallpaper={adjustSession?.initialWallpaper}
+        initialAvatar={adjustSession?.initialAvatar}
+        onClose={closeAdjustModal}
+        onSaveWallpaper={handleSaveWallpaperAdjust}
+        onSaveAvatar={handleSaveAvatarAdjust}
       />
 
       {/* Toast Notification */}
