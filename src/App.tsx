@@ -3,6 +3,7 @@ import { MotionConfig } from 'motion/react';
 import type {
   AppState,
   BgConfig,
+  CustomShiftRate,
   DayRecord,
   MediaGalleryItem,
   PayRates,
@@ -394,33 +395,57 @@ export default function App() {
     }));
   };
 
-  const handleAddPreset = (label: string, short: string, start: string, end: string) => {
+  const handleAddPreset = (
+    label: string,
+    short: string,
+    start: string,
+    end: string,
+    rate?: CustomShiftRate
+  ) => {
     const id = `custom_${Date.now()}`;
-    setState((prev) => ({
-      ...prev,
-      presets: [
-        ...prev.presets,
-        {
-          id,
-          colorKey: 'custom',
-          icon: 'star',
-          label,
-          short,
-          start,
-          end,
-          hasTime: true,
-          builtin: false,
+    setState((prev) => {
+      const nextCustomShifts = { ...(prev.rates.customShifts || {}) };
+      if (rate && rate.amount > 0) {
+        nextCustomShifts[id] = { amount: rate.amount, unit: rate.unit };
+      }
+      return {
+        ...prev,
+        presets: [
+          ...prev.presets,
+          {
+            id,
+            colorKey: 'custom',
+            icon: 'star',
+            label,
+            short,
+            start,
+            end,
+            hasTime: true,
+            builtin: false,
+          },
+        ],
+        rates: {
+          ...prev.rates,
+          customShifts: nextCustomShifts,
         },
-      ],
-    }));
+      };
+    });
     showToast(`เพิ่มเวร "${label}" แล้ว`);
   };
 
   const handleDeletePreset = (presetId: string) => {
-    setState((prev) => ({
-      ...prev,
-      presets: prev.presets.filter((p) => p.id !== presetId),
-    }));
+    setState((prev) => {
+      const nextCustomShifts = { ...(prev.rates.customShifts || {}) };
+      delete nextCustomShifts[presetId];
+      return {
+        ...prev,
+        presets: prev.presets.filter((p) => p.id !== presetId),
+        rates: {
+          ...prev.rates,
+          customShifts: nextCustomShifts,
+        },
+      };
+    });
     if (activeBrush === presetId) setActiveBrush('select');
     showToast('ลบประเภทเวรแล้ว');
   };

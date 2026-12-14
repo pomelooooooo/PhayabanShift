@@ -371,20 +371,49 @@ export const SidePanel: React.FC<SidePanelProps> = ({
             </span>
           </div>
           <div className="income-row">
-            <span>ค่าเวร (บ่าย {stats.a} · ดึก {stats.n})</span>
+            <span>
+              ค่าเวร (
+              {[
+                (Number(rates.morning) || 0) > 0 ? `เช้า ${stats.m}` : null,
+                `บ่าย ${stats.a}`,
+                `ดึก ${stats.n}`,
+                stats.payCustomShifts > 0 ? 'เวรเพิ่ม' : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              )
+            </span>
             <span className="income-val">
               <AnimatedNumber value={stats.payShift} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
             </span>
           </div>
           <div className="income-row">
-            <span>ค่า OT ({fmtH(stats.otHrs)} ชม.)</span>
+            <span>
+              ค่า OT ({rates.otUnit === 'shift' ? `${stats.ot} เวร` : `${fmtH(stats.otHrs)} ชม.`})
+            </span>
             <span className="income-val">
               <AnimatedNumber value={stats.payOT} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
             </span>
           </div>
+          {stats.payExtraIncome > 0 && (
+            <div className="income-row is-extra-income">
+              <span>รายรับอื่นๆ</span>
+              <span className="income-val">
+                +<AnimatedNumber value={stats.payExtraIncome} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
+              </span>
+            </div>
+          )}
+          {stats.payDeduction > 0 && (
+            <div className="income-row is-deduct">
+              <span>รายการหัก</span>
+              <span className="income-val">
+                -<AnimatedNumber value={stats.payDeduction} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
+              </span>
+            </div>
+          )}
           <div className="income-divider" />
           <div className="income-row income-total">
-            <span>รวมรายได้เดือนนี้</span>
+            <span>รวมรายได้สุทธิเดือนนี้</span>
             <strong className="income-total-val">
               <AnimatedNumber value={stats.payTotal} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
             </strong>

@@ -19,14 +19,17 @@ import {
 import type {
   BgConfig,
   BgPosition,
+  CustomShiftRate,
+  ExtraPayItem,
   MediaGalleryItem,
   PayRates,
+  RateUnit,
   ShiftPreset,
   UserProfile,
 } from '../types';
 import { BG_PRESETS } from '../data/themes';
 import { KAWAII_AVATARS, resolveAvatarSrc } from '../data/avatars';
-import { calcShiftHours, fmtH, THAI_MONTHS } from '../utils/schedule';
+import { calcShiftHours, fmtH, fmtMoney, THAI_MONTHS } from '../utils/schedule';
 import { ShiftIcon } from './ShiftIcon';
 import { TimePicker } from './TimePicker';
 import { resolveBgLayerStyle } from './CalendarView';
@@ -36,7 +39,13 @@ export interface SettingsViewProps {
   month: number;
   presets: ShiftPreset[];
   onUpdatePresetTime: (presetId: string, field: 'start' | 'end', value: string) => void;
-  onAddPreset: (label: string, short: string, start: string, end: string) => void;
+  onAddPreset: (
+    label: string,
+    short: string,
+    start: string,
+    end: string,
+    rate?: CustomShiftRate
+  ) => void;
   onDeletePreset: (presetId: string) => void;
   onSyncPresetsToMonth: () => void;
   onResetPresets: () => void;
@@ -78,6 +87,16 @@ const BG_POS_ITEMS: { id: BgPosition; label: string }[] = [
   { id: 'bottom', label: 'ด้านล่าง' },
 ];
 
+const EXTRA_QUICK_PRESETS: Array<{ label: string; amount: number; kind: 'income' | 'deduction' }> = [
+  { label: 'ค่าใบประกอบวิชาชีพ', amount: 1500, kind: 'income' },
+  { label: 'ค่าหอผู้ป่วยพิเศษ', amount: 2000, kind: 'income' },
+  { label: 'ไม่ทำเวชปฏิบัติ', amount: 5000, kind: 'income' },
+  { label: 'เบี้ยขยัน', amount: 1000, kind: 'income' },
+  { label: 'ค่าอาหาร / เดินทาง', amount: 800, kind: 'income' },
+  { label: 'ประกันสังคม', amount: 750, kind: 'deduction' },
+  { label: 'กบข. / กองทุนฯ', amount: 1000, kind: 'deduction' },
+];
+
 export const SettingsView: React.FC<SettingsViewProps> = ({
   year,
   month,
@@ -110,6 +129,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [newShort, setNewShort] = useState('');
   const [newStart, setNewStart] = useState('08:00');
   const [newEnd, setNewEnd] = useState('12:00');
+  const [newRate, setNewRate] = useState('');
+  const [newRateUnit, setNewRateUnit] = useState<RateUnit>('shift');
+
+  const [extraKind, setExtraKind] = useState<'income' | 'deduction'>('income');
+  const [extraLabel, setExtraLabel] = useState('');
+  const [extraAmount, setExtraAmount] = useState('');
 
   const [bgUrlInput, setBgUrlInput] = useState(
     bg.type === 'image' && bg.value && !bg.value.startsWith('data:') ? bg.value : ''
@@ -119,14 +144,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const previewBgStyle = resolveBgLayerStyle(bg, wallpaperGallery);
   const currentAvatarSrc = resolveAvatarSrc(profile.avatar, avatarGallery);
 
+  const customWorkPresets = presets.filter((p) => !p.builtin && p.hasTime);
+  const extraItems = rates.extraItems || [];
+
   const handleAddCustomPreset = (e: React.FormEvent) => {
     e.preventDefault();
     const label = newLabel.trim();
     if (!label) return;
     const short = newShort.trim() || label.slice(0, 2);
-    onAddPreset(label, short, newStart, newEnd);
+    const rateNum = Math.max(0, Number(newRate) || 0);
+    onAddPreset(
+      label,
+      short,
+      newStart,
+      newEnd,
+      rateNum > 0 ? { amount: rateNum, unit: newRateUnit } : undefined
+    );
     setNewLabel('');
     setNewShort('');
+    setNewRate('');
   };
 
   const handleApplyBgUrl = () => {
@@ -143,10 +179,70 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const handleRateNum = (key: keyof PayRates, raw: string) => {
+  const handleRateNum = (
+    key: 'baseSalary' | 'fixedAllowance' | 'morning' | 'afternoon' | 'night' | 'ot',
+    raw: string
+  ) => {
     const val = Math.max(0, Number(raw) || 0);
     onRatesChange({ ...rates, [key]: val });
   };
+
+  const handleCustomShiftRate = (presetId: string, patch: Partial<CustomShiftRate>) => {
+    const current = rates.customShifts?.[presetId] || { amount: 0, unit: 'shift' as RateUnit };
+    onRatesChange({
+      ...rates,
+      customShifts: {
+        ...(rates.customShifts || {}),
+        [presetId]: {
+          amount: patch.amount !== undefined ? Math.max(0, patch.amount) : current.amount,
+          unit: patch.unit || current.unit,
+        },
+      },
+    });
+  };
+
+  const handleAddExtraItem = (label: string, amount: number, kind: 'income' | 'deduction') => {
+    const clean = label.trim();
+    if (!clean) return;
+    const nextItem: ExtraPayItem = {
+      id: `ext_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label: clean,
+      amount: Math.max(0, amount),
+      kind,
+      enabled: true,
+    };
+    onRatesChange({
+      ...rates,
+      extraItems: [...extraItems, nextItem],
+    });
+  };
+
+  const handleSubmitExtraItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!extraLabel.trim()) return;
+    handleAddExtraItem(extraLabel, Number(extraAmount) || 0, extraKind);
+    setExtraLabel('');
+    setExtraAmount('');
+  };
+
+  const handleUpdateExtraItem = (id: string, patch: Partial<ExtraPayItem>) => {
+    onRatesChange({
+      ...rates,
+      extraItems: extraItems.map((it) => (it.id === id ? { ...it, ...patch } : it)),
+    });
+  };
+
+  const handleDeleteExtraItem = (id: string) => {
+    onRatesChange({
+      ...rates,
+      extraItems: extraItems.filter((it) => it.id !== id),
+    });
+  };
+
+  const extraNetMonthly = extraItems.reduce((sum, it) => {
+    if (!it.enabled) return sum;
+    return sum + (it.kind === 'deduction' ? -it.amount : it.amount);
+  }, 0);
 
   return (
     <section className="settings-page" aria-label="ตั้งค่าระบบและโปรไฟล์">
@@ -246,6 +342,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={setNewEnd}
                 ariaLabel="เวลาเลิกเวรใหม่"
               />
+              <div className="input-group add-shift-rate-group">
+                <span className="input-adorn input-currency">฿</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={10}
+                  className="input-group-control input-num"
+                  placeholder="ค่าเวร (ถ้ามี)"
+                  value={newRate}
+                  onChange={(e) => setNewRate(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="unit-toggle-pill"
+                  onClick={() => setNewRateUnit((u) => (u === 'shift' ? 'hour' : 'shift'))}
+                  title="สลับหน่วยค่าเวร (/เวร หรือ /ชม.)"
+                >
+                  {newRateUnit === 'hour' ? '/ชม.' : '/เวร'}
+                </button>
+              </div>
               <button type="submit" className="btn-primary">
                 <Plus size={14} />
                 <span>เพิ่มเวร</span>
@@ -691,6 +807,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
           <div className="field">
+            <label htmlFor="rateMorning">ค่าเวรเช้า</label>
+            <div className="input-group">
+              <span className="input-adorn input-currency">฿</span>
+              <input
+                id="rateMorning"
+                type="number"
+                min={0}
+                step={10}
+                className="input-group-control input-num"
+                value={rates.morning ?? 0}
+                onChange={(e) => handleRateNum('morning', e.target.value)}
+              />
+              <span className="input-suffix">/เวร</span>
+            </div>
+          </div>
+          <div className="field">
             <label htmlFor="rateAfternoon">ค่าเวรบ่าย</label>
             <div className="input-group">
               <span className="input-adorn input-currency">฿</span>
@@ -735,9 +867,203 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={rates.ot}
                 onChange={(e) => handleRateNum('ot', e.target.value)}
               />
-              <span className="input-suffix">/ชม.</span>
+              <button
+                type="button"
+                className="unit-toggle-pill"
+                onClick={() =>
+                  onRatesChange({
+                    ...rates,
+                    otUnit: rates.otUnit === 'shift' ? 'hour' : 'shift',
+                  })
+                }
+                title="แตะเพื่อสลับหน่วยคิดค่า OT (/ชม. หรือ /เวร)"
+              >
+                {rates.otUnit === 'shift' ? '/เวร' : '/ชม.'}
+              </button>
             </div>
           </div>
+
+          {customWorkPresets.map((cp) => {
+            const cr = rates.customShifts?.[cp.id] || { amount: 0, unit: 'shift' as RateUnit };
+            return (
+              <div key={cp.id} className="field">
+                <label htmlFor={`rate-${cp.id}`}>ค่าเวร{cp.label}</label>
+                <div className="input-group">
+                  <span className="input-adorn input-currency">฿</span>
+                  <input
+                    id={`rate-${cp.id}`}
+                    type="number"
+                    min={0}
+                    step={10}
+                    className="input-group-control input-num"
+                    value={cr.amount}
+                    onChange={(e) =>
+                      handleCustomShiftRate(cp.id, { amount: Number(e.target.value) || 0 })
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="unit-toggle-pill"
+                    onClick={() =>
+                      handleCustomShiftRate(cp.id, {
+                        unit: cr.unit === 'hour' ? 'shift' : 'hour',
+                      })
+                    }
+                    title="แตะเพื่อสลับหน่วย (/เวร หรือ /ชม.)"
+                  >
+                    {cr.unit === 'hour' ? '/ชม.' : '/เวร'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Custom Extra Monthly Allowances & Deductions */}
+        <div className="extra-pay-section">
+          <div className="extra-pay-head">
+            <div>
+              <h3 className="extra-pay-title">ค่าอื่นๆ รายเดือน (+ รายรับเพิ่ม / - รายการหัก)</h3>
+              <p className="card-sub">เพิ่มค่าใบประกอบฯ ค่าหอพิเศษ เบี้ยขยัน หรือรายการหักต่างๆ ได้เอง</p>
+            </div>
+            {extraItems.length > 0 && (
+              <span className={`extra-net-badge ${extraNetMonthly < 0 ? 'is-neg' : ''}`}>
+                สุทธิ {extraNetMonthly >= 0 ? '+' : '-'}{fmtMoney(Math.abs(extraNetMonthly))}/เดือน
+              </span>
+            )}
+          </div>
+
+          <div className="extra-quick-chips" role="group" aria-label="ปุ่มลัดเพิ่มค่าอื่นๆ">
+            {EXTRA_QUICK_PRESETS.map((qp) => (
+              <button
+                key={qp.label}
+                type="button"
+                className={`extra-qchip ${qp.kind === 'deduction' ? 'is-deduct' : 'is-income'}`}
+                onClick={() => handleAddExtraItem(qp.label, qp.amount, qp.kind)}
+              >
+                <span>{qp.kind === 'deduction' ? '−' : '+'}</span>
+                <span>{qp.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <form className="extra-add-form" onSubmit={handleSubmitExtraItem}>
+            <div className="extra-kind-switch" role="group" aria-label="ประเภทรายการ">
+              <button
+                type="button"
+                className={`extra-kind-btn is-income${extraKind === 'income' ? ' active' : ''}`}
+                onClick={() => setExtraKind('income')}
+              >
+                + รายรับ
+              </button>
+              <button
+                type="button"
+                className={`extra-kind-btn is-deduct${extraKind === 'deduction' ? ' active' : ''}`}
+                onClick={() => setExtraKind('deduction')}
+              >
+                − รายหัก
+              </button>
+            </div>
+
+            <input
+              type="text"
+              className="input-sm extra-label-input"
+              placeholder="ชื่อรายการ เช่น ค่าเวรเสริม, ค่าหอ ICU, ประกันสังคม..."
+              value={extraLabel}
+              onChange={(e) => setExtraLabel(e.target.value)}
+              maxLength={40}
+            />
+
+            <div className="input-group extra-amount-group">
+              <span className="input-adorn input-currency">฿</span>
+              <input
+                type="number"
+                min={0}
+                step={50}
+                className="input-group-control input-num"
+                placeholder="จำนวนเงิน"
+                value={extraAmount}
+                onChange={(e) => setExtraAmount(e.target.value)}
+              />
+              <span className="input-suffix">/เดือน</span>
+            </div>
+
+            <button type="submit" className="btn-primary" disabled={!extraLabel.trim()}>
+              <Plus size={14} />
+              <span>เพิ่มรายการ</span>
+            </button>
+          </form>
+
+          {extraItems.length > 0 && (
+            <div className="extra-items-list">
+              {extraItems.map((it) => (
+                <div
+                  key={it.id}
+                  className={`extra-item-row${!it.enabled ? ' is-disabled' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className={`kind-pill ${it.kind === 'deduction' ? 'is-deduct' : 'is-income'}`}
+                    onClick={() =>
+                      handleUpdateExtraItem(it.id, {
+                        kind: it.kind === 'deduction' ? 'income' : 'deduction',
+                      })
+                    }
+                    title="แตะเพื่อสลับ รายรับ (+) / รายหัก (−)"
+                  >
+                    {it.kind === 'deduction' ? '− หัก' : '+ รับ'}
+                  </button>
+
+                  <input
+                    type="text"
+                    className="input-sm extra-item-name"
+                    value={it.label}
+                    onChange={(e) => handleUpdateExtraItem(it.id, { label: e.target.value })}
+                    aria-label="ชื่อรายการค่าอื่นๆ"
+                  />
+
+                  <div className="input-group extra-item-amt">
+                    <span className="input-adorn input-currency">฿</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={50}
+                      className="input-group-control input-num"
+                      value={it.amount}
+                      onChange={(e) =>
+                        handleUpdateExtraItem(it.id, {
+                          amount: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      aria-label={`จำนวนเงิน ${it.label}`}
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={it.enabled}
+                    className={`ios-switch${it.enabled ? ' checked' : ''}`}
+                    onClick={() => handleUpdateExtraItem(it.id, { enabled: !it.enabled })}
+                    title={it.enabled ? 'รวมในการคำนวณ (แตะเพื่อปิดชั่วคราว)' : 'ปิดอยู่ (แตะเพื่อเปิด)'}
+                    aria-label={`เปิด/ปิด ${it.label}`}
+                  >
+                    <span className="ios-switch-thumb" />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn-icon-xs"
+                    onClick={() => handleDeleteExtraItem(it.id)}
+                    title={`ลบ ${it.label}`}
+                    aria-label={`ลบ ${it.label}`}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </article>
 

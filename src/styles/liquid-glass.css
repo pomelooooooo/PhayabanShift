@@ -5221,3 +5221,245 @@ textarea:focus-visible {
     border-radius: 13px;
   }
 }
+
+/* ==========================================================================
+   Custom Shift Rates & Extra Monthly Allowances / Deductions
+   ========================================================================== */
+.unit-toggle-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all var(--ease);
+}
+.unit-toggle-pill:hover {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.add-shift-rate-group {
+  flex: 1 1 155px;
+  max-width: 210px;
+}
+
+.extra-pay-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.extra-pay-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.extra-pay-title {
+  margin: 0 0 2px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.extra-net-badge {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.extra-net-badge.is-neg {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.extra-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.extra-qchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--glass-tile);
+  color: var(--text-2);
+  transition: all var(--ease);
+}
+.extra-qchip.is-income:hover {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+  border-color: color-mix(in srgb, var(--ok-dot) 40%, transparent);
+}
+.extra-qchip.is-deduct:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+
+.extra-add-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.extra-kind-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.extra-kind-btn {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-3);
+  transition: all var(--ease);
+}
+.extra-kind-btn.is-income.active {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+}
+.extra-kind-btn.is-deduct.active {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.extra-label-input {
+  flex: 1 1 180px;
+}
+
+.extra-amount-group {
+  flex: 0 1 170px;
+}
+
+.extra-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.extra-item-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: var(--glass-tile);
+  border: 1px solid var(--glass-border);
+  transition: opacity var(--ease);
+}
+.extra-item-row.is-disabled {
+  opacity: 0.56;
+}
+
+.kind-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all var(--ease);
+}
+.kind-pill.is-income {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+}
+.kind-pill.is-deduct {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.extra-item-name {
+  flex: 1 1 140px;
+}
+
+.extra-item-amt {
+  width: 128px;
+  flex-shrink: 0;
+}
+
+/* iOS 26 Toggle Switch */
+.ios-switch {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-3) 30%, transparent);
+  padding: 2px;
+  flex-shrink: 0;
+  transition: background 180ms ease;
+}
+.ios-switch.checked {
+  background: var(--accent);
+}
+.ios-switch-thumb {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+  transform: translateX(0);
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.ios-switch.checked .ios-switch-thumb {
+  transform: translateX(18px);
+}
+
+.income-row.is-extra-income .income-val {
+  color: var(--ok-fg);
+  font-weight: 700;
+}
+.income-row.is-deduct .income-val {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .add-shift-rate-group,
+  .extra-amount-group {
+    max-width: 100%;
+    flex: 1 1 100%;
+  }
+  .extra-item-row {
+    flex-wrap: wrap;
+  }
+  .extra-item-name {
+    flex: 1 1 calc(100% - 76px);
+  }
+  .extra-item-amt {
+    flex: 1 1 120px;
+    width: auto;
+  }
+}

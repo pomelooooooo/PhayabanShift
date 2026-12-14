@@ -171,9 +171,13 @@ export const AnnualView: React.FC<AnnualViewProps> = ({
           </div>
           <div className="annual-kpi-sub">
             <div>
-              เงินเดือน+ประจำ ({stats.baseCountedMonths} เดือน):{' '}
+              เงินเดือน+ค่าอื่นๆ สุทธิ ({stats.baseCountedMonths} เดือน):{' '}
               <strong>
-                <AnimatedNumber value={stats.totalPayBase} format={(v) => fmtMoney(Math.round(v))} masked={hideIncome} />
+                <AnimatedNumber
+                  value={stats.totalPayBase + stats.totalPayExtraIncome - stats.totalPayDeduction}
+                  format={(v) => fmtMoney(Math.round(v))}
+                  masked={hideIncome}
+                />
               </strong>
             </div>
             <div>

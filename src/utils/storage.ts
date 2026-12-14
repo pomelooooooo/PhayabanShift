@@ -1,4 +1,4 @@
-import type { AppState, AvatarConfig, MediaGalleryItem, ScheduleMap } from '../types';
+import type { AppState, AvatarConfig, CustomShiftRate, ExtraPayItem, MediaGalleryItem, PayRates, ScheduleMap } from '../types';
 import { DEFAULT_PRESETS, makeShiftFromPreset, toDateStr } from './schedule';
 
 export const DATA_KEY = 'nurseshift_personal_v3';
@@ -32,11 +32,66 @@ export function createSeedSchedule(ward = 'ICU'): ScheduleMap {
   return schedule;
 }
 
+export function sanitizePayRates(raw: unknown, defaults: PayRates): PayRates {
+  if (!raw || typeof raw !== 'object') return { ...defaults, customShifts: {}, extraItems: [] };
+  const r = raw as Record<string, unknown>;
+  const customShifts: Record<string, CustomShiftRate> = {};
+  if (r.customShifts && typeof r.customShifts === 'object' && !Array.isArray(r.customShifts)) {
+    for (const [k, v] of Object.entries(r.customShifts as Record<string, unknown>)) {
+      if (v && typeof v === 'object') {
+        const obj = v as Record<string, unknown>;
+        customShifts[k] = {
+          amount: Math.max(0, Number(obj.amount) || 0),
+          unit: obj.unit === 'hour' ? 'hour' : 'shift',
+        };
+      }
+    }
+  }
+  const extraItems: ExtraPayItem[] = [];
+  if (Array.isArray(r.extraItems)) {
+    for (const item of r.extraItems) {
+      if (item && typeof item === 'object') {
+        const it = item as Record<string, unknown>;
+        const label = String(it.label || '').trim();
+        if (!label) continue;
+        extraItems.push({
+          id: typeof it.id === 'string' && it.id ? it.id : `ext_${Date.now()}_${extraItems.length}`,
+          label,
+          amount: Math.max(0, Number(it.amount) || 0),
+          kind: it.kind === 'deduction' ? 'deduction' : 'income',
+          enabled: it.enabled !== false,
+        });
+      }
+    }
+  }
+  return {
+    baseSalary: Math.max(0, Number(r.baseSalary) || 0),
+    fixedAllowance: Math.max(0, Number(r.fixedAllowance) || 0),
+    morning: Math.max(0, Number(r.morning) || 0),
+    afternoon: r.afternoon !== undefined ? Math.max(0, Number(r.afternoon) || 0) : defaults.afternoon,
+    night: r.night !== undefined ? Math.max(0, Number(r.night) || 0) : defaults.night,
+    ot: r.ot !== undefined ? Math.max(0, Number(r.ot) || 0) : defaults.ot,
+    otUnit: r.otUnit === 'shift' ? 'shift' : 'hour',
+    customShifts,
+    extraItems,
+  };
+}
+
 export function createDefaultAppState(): AppState {
   return {
     profile: { name: '', ward: 'ICU', avatar: { type: 'preset', value: 'kitty' } },
     schedule: createSeedSchedule('ICU'),
-    rates: { baseSalary: 0, fixedAllowance: 0, afternoon: 240, night: 240, ot: 110 },
+    rates: {
+      baseSalary: 0,
+      fixedAllowance: 0,
+      morning: 0,
+      afternoon: 240,
+      night: 240,
+      ot: 110,
+      otUnit: 'hour',
+      customShifts: {},
+      extraItems: [],
+    },
     alarmOffset: 120,
     hideIncome: false,
     presets: DEFAULT_PRESETS.map((p) => ({ ...p })),
@@ -63,7 +118,7 @@ export function loadAppState(): AppState {
               }
             : defaults.profile,
           schedule: p.schedule,
-          rates: p.rates ? { ...defaults.rates, ...p.rates } : defaults.rates,
+          rates: sanitizePayRates(p.rates, defaults.rates),
           alarmOffset: p.alarmOffset !== undefined ? Number(p.alarmOffset) || 0 : defaults.alarmOffset,
           hideIncome: p.hideIncome !== undefined ? Boolean(p.hideIncome) : defaults.hideIncome,
           presets: Array.isArray(p.presets) && p.presets.length ? p.presets : defaults.presets,
@@ -257,6 +312,9 @@ export async function parseBackupFile(
 
   if (data.rates !== undefined && !isPlainObject(data.rates)) {
     return { ok: false, error: 'ข้อมูลเรทค่าเวร (rates) ในไฟล์ไม่ถูกต้อง' };
+  }
+  if (data.rates !== undefined) {
+    data.rates = sanitizePayRates(data.rates, createDefaultAppState().rates);
   }
 
   if (data.profile !== undefined && !isPlainObject(data.profile)) {

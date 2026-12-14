@@ -132,11 +132,14 @@ export function computeMonthStats(
   let a = 0;
   let n = 0;
   let ot = 0;
+  let otOnlyCount = 0;
   let off = 0;
   let hrs = 0;
   let otHrs = 0;
+  let payCustomShifts = 0;
   const warnDates = new Set<string>();
   const warnMsgs: string[] = [];
+  const customRates = rates.customShifts || {};
 
   for (let d = 1; d <= dim; d++) {
     const ds = toDateStr(year, month, d);
@@ -147,13 +150,22 @@ export function computeMonthStats(
 
     rec.shifts.forEach((s) => {
       types.add(s.type);
+      const sh = calcShiftHours(s);
       if (s.type === 'morning') m++;
       else if (s.type === 'afternoon') a++;
       else if (s.type === 'night') n++;
       else if (s.type === 'off' || s.type === 'leave') off++;
-      else {
+      else if (s.type === 'ot') {
         ot++;
-        if (s.type === 'ot') otHrs += calcShiftHours(s);
+        otOnlyCount++;
+        otHrs += sh;
+      } else {
+        ot++;
+        const cr = customRates[s.type];
+        if (cr && (Number(cr.amount) || 0) > 0) {
+          const amt = Number(cr.amount) || 0;
+          payCustomShifts += cr.unit === 'hour' ? sh * amt : amt;
+        }
       }
     });
 
@@ -173,8 +185,23 @@ export function computeMonthStats(
   }
 
   const payBase = (Number(rates.baseSalary) || 0) + (Number(rates.fixedAllowance) || 0);
-  const payShift = a * (Number(rates.afternoon) || 0) + n * (Number(rates.night) || 0);
-  const payOT = otHrs * (Number(rates.ot) || 0);
+  const payMorning = m * (Number(rates.morning) || 0);
+  const payShift =
+    payMorning +
+    a * (Number(rates.afternoon) || 0) +
+    n * (Number(rates.night) || 0) +
+    Math.round(payCustomShifts);
+  const otRate = Number(rates.ot) || 0;
+  const payOT = rates.otUnit === 'shift' ? otOnlyCount * otRate : otHrs * otRate;
+
+  let payExtraIncome = 0;
+  let payDeduction = 0;
+  for (const item of rates.extraItems || []) {
+    if (!item || !item.enabled) continue;
+    const amt = Math.max(0, Number(item.amount) || 0);
+    if (item.kind === 'deduction') payDeduction += amt;
+    else payExtraIncome += amt;
+  }
 
   return {
     m,
@@ -185,9 +212,13 @@ export function computeMonthStats(
     hrs: Math.round(hrs * 10) / 10,
     otHrs: Math.round(otHrs * 10) / 10,
     payBase,
+    payMorning,
+    payCustomShifts: Math.round(payCustomShifts),
     payShift,
-    payOT,
-    payTotal: payBase + payShift + payOT,
+    payOT: Math.round(payOT),
+    payExtraIncome,
+    payDeduction,
+    payTotal: payBase + payShift + Math.round(payOT) + payExtraIncome - payDeduction,
     warnDates,
     warnMsgs,
   };
@@ -201,10 +232,23 @@ export function computeAnnualStats(
   const safeRates: PayRates = {
     baseSalary: Number(rates?.baseSalary) || 0,
     fixedAllowance: Number(rates?.fixedAllowance) || 0,
+    morning: Number(rates?.morning) || 0,
     afternoon: Number(rates?.afternoon) || 0,
     night: Number(rates?.night) || 0,
     ot: Number(rates?.ot) || 0,
+    otUnit: rates?.otUnit === 'shift' ? 'shift' : 'hour',
+    customShifts: rates?.customShifts || {},
+    extraItems: Array.isArray(rates?.extraItems) ? rates.extraItems : [],
   };
+  const customRates = safeRates.customShifts || {};
+  let monthlyExtraIncome = 0;
+  let monthlyDeduction = 0;
+  for (const item of safeRates.extraItems || []) {
+    if (!item || !item.enabled) continue;
+    const amt = Math.max(0, Number(item.amount) || 0);
+    if (item.kind === 'deduction') monthlyDeduction += amt;
+    else monthlyExtraIncome += amt;
+  }
   const monthlyBaseFixed = safeRates.baseSalary + safeRates.fixedAllowance;
   const now = new Date();
   const nowYear = now.getFullYear();
@@ -221,6 +265,8 @@ export function computeAnnualStats(
   let totalPayBase = 0;
   let totalPayShift = 0;
   let totalPayOT = 0;
+  let totalPayExtraIncome = 0;
+  let totalPayDeduction = 0;
   let totalWarns = 0;
   let activeMonths = 0;
   let baseCountedMonths = 0;
@@ -231,9 +277,11 @@ export function computeAnnualStats(
     let afternoon = 0;
     let night = 0;
     let ot = 0;
+    let otOnlyCount = 0;
     let offLeave = 0;
     let hrs = 0;
     let otHrs = 0;
+    let payCustom = 0;
     let warns = 0;
 
     for (let d = 1; d <= dim; d++) {
@@ -254,9 +302,17 @@ export function computeAnnualStats(
         else if (s.type === 'afternoon') afternoon++;
         else if (s.type === 'night') night++;
         else if (s.type === 'off' || s.type === 'leave') offLeave++;
-        else {
+        else if (s.type === 'ot') {
           ot++;
-          if (s.type === 'ot') otHrs += sh;
+          otOnlyCount++;
+          otHrs += sh;
+        } else {
+          ot++;
+          const cr = customRates[s.type];
+          if (cr && (Number(cr.amount) || 0) > 0) {
+            const amt = Number(cr.amount) || 0;
+            payCustom += cr.unit === 'hour' ? sh * amt : amt;
+          }
         }
       }
 
@@ -277,15 +333,23 @@ export function computeAnnualStats(
 
     hrs = Math.round(hrs * 10) / 10;
     otHrs = Math.round(otHrs * 10) / 10;
-    const payShift = afternoon * safeRates.afternoon + night * safeRates.night;
-    const payOT = otHrs * safeRates.ot;
+    const payShift =
+      morning * (safeRates.morning || 0) +
+      afternoon * safeRates.afternoon +
+      night * safeRates.night +
+      Math.round(payCustom);
+    const payOT = Math.round(
+      safeRates.otUnit === 'shift' ? otOnlyCount * safeRates.ot : otHrs * safeRates.ot
+    );
     const payTotal = payShift + payOT;
     const workShifts = morning + afternoon + night + ot;
     const hasActivity = workShifts > 0 || offLeave > 0 || hrs > 0;
     const isElapsed = year < nowYear || (year === nowYear && m <= nowMonth);
-    const includeBase = monthlyBaseFixed > 0 && (hasActivity || isElapsed);
+    const includeBase = (monthlyBaseFixed > 0 || monthlyExtraIncome > 0 || monthlyDeduction > 0) && (hasActivity || isElapsed);
     const payBase = includeBase ? monthlyBaseFixed : 0;
-    const payGrand = payBase + payTotal;
+    const payExtraIncome = includeBase ? monthlyExtraIncome : 0;
+    const payDeduction = includeBase ? monthlyDeduction : 0;
+    const payGrand = payBase + payTotal + payExtraIncome - payDeduction;
 
     if (hasActivity) activeMonths++;
     if (includeBase) baseCountedMonths++;
@@ -305,6 +369,8 @@ export function computeAnnualStats(
       payBase,
       payShift,
       payOT,
+      payExtraIncome,
+      payDeduction,
       payTotal,
       payGrand,
       warns,
@@ -320,12 +386,14 @@ export function computeAnnualStats(
     totalPayBase += payBase;
     totalPayShift += payShift;
     totalPayOT += payOT;
+    totalPayExtraIncome += payExtraIncome;
+    totalPayDeduction += payDeduction;
     totalWarns += warns;
   }
 
   totalHrs = Math.round(totalHrs * 10) / 10;
   const totalPay = totalPayShift + totalPayOT;
-  const totalGrandPay = totalPayBase + totalPay;
+  const totalGrandPay = totalPayBase + totalPay + totalPayExtraIncome - totalPayDeduction;
   const totalWorkShifts = totalMorning + totalAfternoon + totalNight + totalOT;
 
   let busiestMonth: AnnualMonthRow | null = null;
@@ -353,6 +421,8 @@ export function computeAnnualStats(
     totalPayBase,
     totalPayShift,
     totalPayOT,
+    totalPayExtraIncome,
+    totalPayDeduction,
     totalPay,
     totalGrandPay,
     totalWarns,

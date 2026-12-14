@@ -45,12 +45,31 @@ export interface ShiftPreset {
   builtin?: boolean;
 }
 
+export type RateUnit = 'shift' | 'hour';
+
+export interface CustomShiftRate {
+  amount: number;
+  unit: RateUnit;
+}
+
+export interface ExtraPayItem {
+  id: string;
+  label: string;
+  amount: number;
+  kind: 'income' | 'deduction';
+  enabled: boolean;
+}
+
 export interface PayRates {
   baseSalary: number;
   fixedAllowance: number;
+  morning?: number;
   afternoon: number;
   night: number;
   ot: number;
+  otUnit?: RateUnit;
+  customShifts?: Record<string, CustomShiftRate>;
+  extraItems?: ExtraPayItem[];
 }
 
 export interface AvatarConfig {
@@ -107,8 +126,12 @@ export interface MonthStats {
   hrs: number;
   otHrs: number;
   payBase: number;
+  payMorning: number;
+  payCustomShifts: number;
   payShift: number;
   payOT: number;
+  payExtraIncome: number;
+  payDeduction: number;
   payTotal: number;
   warnDates: Set<string>;
   warnMsgs: string[];
@@ -129,6 +152,8 @@ export interface AnnualMonthRow {
   payBase: number;
   payShift: number;
   payOT: number;
+  payExtraIncome: number;
+  payDeduction: number;
   payTotal: number;
   payGrand: number;
   warns: number;
@@ -152,6 +177,8 @@ export interface AnnualStats {
   totalPayBase: number;
   totalPayShift: number;
   totalPayOT: number;
+  totalPayExtraIncome: number;
+  totalPayDeduction: number;
   totalPay: number;
   totalGrandPay: number;
   totalWarns: number;
