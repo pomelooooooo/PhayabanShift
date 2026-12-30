@@ -122,7 +122,7 @@ export const LoadingSplash: React.FC<LoadingSplashProps> = ({
 
           {/* Center PhayabanShift App Icon */}
           <div className="splash-orbit-center">
-            <img src="./icons/icon-192.png" alt="" draggable={false} />
+            <img src="./icons/icon-192.png?v=7" alt="" draggable={false} />
           </div>
 
           <div className="splash-orbit-wheel">

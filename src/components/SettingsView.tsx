@@ -1,62 +1,78 @@
-import React, { useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import {
+  Bell,
+  BellRing,
   CalendarPlus,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Cloud,
   CloudOff,
-  Crop,
   Download,
-  Image as ImageIcon,
   LogIn,
   LogOut,
-  MapPin,
-  Maximize2,
-  Minimize2,
-  Move,
+  Palette,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
   Trash2,
   Upload,
-  User,
-  UserCircle2,
+  Wallet,
   X,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
-import type { CloudSyncStatus } from '../utils/cloudSync';
 import type {
   BgConfig,
-  BgFitMode,
-  BgPosition,
   CustomShiftRate,
   ExtraPayItem,
   MediaGalleryItem,
   PayRates,
   RateUnit,
+  ShiftIconName,
   ShiftPreset,
+  ThemeConfig,
   UserProfile,
 } from '../types';
-import { BG_PRESETS } from '../data/themes';
-import { KAWAII_AVATARS, resolveAvatarSrc } from '../data/avatars';
+import type { CloudSyncStatus } from '../utils/cloudSync';
+import type { NotificationPermissionState } from '../utils/pwa';
+import { THEME_PRESETS } from '../data/themes';
+import { resolveAvatarSrc } from '../data/avatars';
 import { calcShiftHours, fmtH, fmtMoney, THAI_MONTHS } from '../utils/schedule';
-import { ShiftIcon } from './ShiftIcon';
+import {
+  compressCustomShiftIconFile,
+  extractCustomEmoji,
+  SHIFT_ICON_OPTIONS,
+  ShiftIcon,
+} from './ShiftIcon';
 import { TimePicker } from './TimePicker';
-import { BgLayer, getBgPosYDefault, hasActiveBg } from './BgLayer';
+import { GlassSelect } from './GlassSelect';
+import { ThemeCustomizeView } from './ThemeCustomizeView';
 
 export interface SettingsViewProps {
   year: number;
   month: number;
+  initialSubView?: 'hub' | 'customize';
+  theme: ThemeConfig;
+  onThemeChange: (next: ThemeConfig) => void;
+
   presets: ShiftPreset[];
   onUpdatePresetTime: (presetId: string, field: 'start' | 'end', value: string) => void;
+  onUpdatePreset: (
+    presetId: string,
+    patch: Partial<
+      Pick<ShiftPreset, 'label' | 'short' | 'start' | 'end' | 'hasTime' | 'colorKey' | 'icon'>
+    >
+  ) => void;
   onAddPreset: (
     label: string,
     short: string,
     start: string,
     end: string,
-    rate?: CustomShiftRate
+    rate?: CustomShiftRate,
+    options?: { hasTime?: boolean; colorKey?: string; icon?: ShiftIconName }
   ) => void;
   onDeletePreset: (presetId: string) => void;
   onSyncPresetsToMonth: () => void;
@@ -79,6 +95,14 @@ export interface SettingsViewProps {
   rates: PayRates;
   onRatesChange: (next: PayRates) => void;
 
+  alarmOffset: number;
+  notifPermission: NotificationPermissionState;
+  notifStatusText?: string;
+  onAlarmOffsetChange: (minutes: number) => void;
+  onRequestNotification: () => void;
+  onTestNotification: () => void;
+
+  onExportCsv: () => void;
   onExportIcsMonth: () => void;
   onExportIcsYear: () => void;
   onImportIcs: (file: File) => void;
@@ -96,19 +120,6 @@ export interface SettingsViewProps {
   onSignOut?: (clearLocalData: boolean) => void;
 }
 
-const BG_PRESET_ITEMS: { id: string; label: string; isPastel: boolean }[] = [
-  { id: 'none', label: 'ไม่มีพื้นหลัง', isPastel: false },
-  { id: 'sakuraCloud', label: 'Sakura', isPastel: true },
-  { id: 'peachCream', label: 'Peach', isPastel: true },
-  { id: 'lilacDream', label: 'Lilac', isPastel: true },
-];
-
-const BG_POS_ITEMS: { id: BgPosition; label: string }[] = [
-  { id: 'top', label: 'ด้านบน' },
-  { id: 'center', label: 'กึ่งกลาง' },
-  { id: 'bottom', label: 'ด้านล่าง' },
-];
-
 const EXTRA_QUICK_PRESETS: Array<{ label: string; amount: number; kind: 'income' | 'deduction' }> = [
   { label: 'ค่าใบประกอบวิชาชีพ', amount: 1500, kind: 'income' },
   { label: 'ค่าหอผู้ป่วยพิเศษ', amount: 2000, kind: 'income' },
@@ -119,11 +130,33 @@ const EXTRA_QUICK_PRESETS: Array<{ label: string; amount: number; kind: 'income'
   { label: 'กบข. / กองทุนฯ', amount: 1000, kind: 'deduction' },
 ];
 
+const ALARM_OPTIONS = [
+  { value: '0', label: 'ปิดการแจ้งเตือน' },
+  { value: '30', label: 'เตือนล่วงหน้า 30 นาที' },
+  { value: '60', label: 'เตือนล่วงหน้า 1 ชั่วโมง' },
+  { value: '90', label: 'เตือนล่วงหน้า 1 ชม. 30 นาที' },
+  { value: '120', label: 'เตือนล่วงหน้า 2 ชั่วโมง' },
+];
+
+const SHIFT_COLOR_OPTIONS: Array<{ key: string; label: string }> = [
+  { key: 'morning', label: 'พีช' },
+  { key: 'afternoon', label: 'มิ้นต์' },
+  { key: 'night', label: 'ลาเวนเดอร์' },
+  { key: 'ot', label: 'กุหลาบ' },
+  { key: 'off', label: 'เทา' },
+  { key: 'leave', label: 'ม่วง' },
+  { key: 'custom', label: 'ฟ้า' },
+];
+
 export const SettingsView: React.FC<SettingsViewProps> = ({
   year,
   month,
+  initialSubView = 'hub',
+  theme,
+  onThemeChange,
   presets,
   onUpdatePresetTime,
+  onUpdatePreset,
   onAddPreset,
   onDeletePreset,
   onSyncPresetsToMonth,
@@ -142,6 +175,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onDeleteAvatar,
   rates,
   onRatesChange,
+  alarmOffset,
+  notifPermission,
+  notifStatusText,
+  onAlarmOffsetChange,
+  onRequestNotification,
+  onTestNotification,
+  onExportCsv,
   onExportIcsMonth,
   onExportIcsYear,
   onImportIcs,
@@ -156,35 +196,128 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onManualSync,
   onSignOut,
 }) => {
+  const [subView, setSubView] = useState<'hub' | 'customize'>(initialSubView);
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
+
+  const handleSetSubView = (next: 'hub' | 'customize') => {
+    setSubView(next);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  // Accordion panels for bottom utility groups
+  const [openDrawer, setOpenDrawer] = useState<'none' | 'notif' | 'ics' | 'backup'>('none');
+
+  // Shift Edit / Add Sheet state
+  const [editingPresetId, setEditingPresetId] = useState<string | null>(null);
+  const [addShiftOpen, setAddShiftOpen] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [newShort, setNewShort] = useState('');
   const [newStart, setNewStart] = useState('08:00');
   const [newEnd, setNewEnd] = useState('12:00');
+  const [newHasTime, setNewHasTime] = useState(true);
+  const [newColorKey, setNewColorKey] = useState('custom');
+  const [newIcon, setNewIcon] = useState<ShiftIconName>('star');
   const [newRate, setNewRate] = useState('');
   const [newRateUnit, setNewRateUnit] = useState<RateUnit>('shift');
 
+  const [isMobileSheet, setIsMobileSheet] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 768 : false
+  );
+  useEffect(() => {
+    const onResize = () => setIsMobileSheet(window.innerWidth <= 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Salary & Extra Pay Sheet state
+  const [salarySheetOpen, setSalarySheetOpen] = useState<'base' | 'fixed' | 'addExtra' | null>(null);
+  const [salaryDraft, setSalaryDraft] = useState('');
   const [extraKind, setExtraKind] = useState<'income' | 'deduction'>('income');
   const [extraLabel, setExtraLabel] = useState('');
   const [extraAmount, setExtraAmount] = useState('');
 
-  const [bgUrlInput, setBgUrlInput] = useState(
-    bg.type === 'image' && bg.value && !bg.value.startsWith('data:') ? bg.value : ''
-  );
-  const [isDraggingBg, setIsDraggingBg] = useState(false);
-  const previewPanRef = useRef<{ x: number; y: number } | null>(null);
+  if (subView === 'customize') {
+    return (
+      <ThemeCustomizeView
+        onBack={() => handleSetSubView('hub')}
+        theme={theme}
+        onThemeChange={onThemeChange}
+        profile={profile}
+        avatarGallery={avatarGallery}
+        onProfileChange={onProfileChange}
+        onUploadAvatars={onUploadAvatars}
+        onAdjustAvatar={onAdjustAvatar}
+        onDeleteAvatar={onDeleteAvatar}
+        bg={bg}
+        wallpaperGallery={wallpaperGallery}
+        onBgChange={onBgChange}
+        onUploadWallpapers={onUploadWallpapers}
+        onAdjustWallpaper={onAdjustWallpaper}
+        onDeleteWallpaper={onDeleteWallpaper}
+      />
+    );
+  }
 
-  const hasBg = hasActiveBg(bg, wallpaperGallery);
-  const isImageBg = (bg.type === 'gallery' || bg.type === 'image') && hasBg;
-  const bgScalePct = Math.max(40, Math.min(250, Math.round(bg.scale ?? 100)));
-  const bgFit: BgFitMode = bg.fit === 'contain' ? 'contain' : 'cover';
   const currentAvatarSrc = resolveAvatarSrc(profile.avatar, avatarGallery);
-  const isCustomGalleryAvatar =
-    profile.avatar?.type === 'gallery' &&
-    Boolean(avatarGallery.find((item) => item.id === profile.avatar.value));
-
-  const customWorkPresets = presets.filter((p) => !p.builtin && p.hasTime);
   const extraItems = rates.extraItems || [];
+  const activeThemeName =
+    theme.preset === 'custom'
+      ? theme.custom.toUpperCase()
+      : THEME_PRESETS.find((t) => t.id === theme.preset)?.name || 'Peach Milk';
+
+  const getPresetRateLabel = (p: ShiftPreset): string => {
+    if (!p.hasTime) return 'เต็มวัน';
+    if (p.id === 'morning') return `฿${(Number(rates.morning) || 0).toLocaleString('th-TH')}/เวร`;
+    if (p.id === 'afternoon') return `+฿${(Number(rates.afternoon) || 0).toLocaleString('th-TH')}/เวร`;
+    if (p.id === 'night') return `+฿${(Number(rates.night) || 0).toLocaleString('th-TH')}/เวร`;
+    if (p.id === 'ot') {
+      return `+฿${(Number(rates.ot) || 0).toLocaleString('th-TH')}${rates.otUnit === 'shift' ? '/เวร' : '/ชม.'}`;
+    }
+    const cr = rates.customShifts?.[p.id];
+    if (cr && cr.amount > 0) {
+      return `+฿${cr.amount.toLocaleString('th-TH')}${cr.unit === 'hour' ? '/ชม.' : '/เวร'}`;
+    }
+    return '฿0';
+  };
+
+  const getPresetRateVal = (p: ShiftPreset): { amount: number; unit: RateUnit; canToggleUnit: boolean } => {
+    if (p.id === 'morning') return { amount: Number(rates.morning) || 0, unit: 'shift', canToggleUnit: false };
+    if (p.id === 'afternoon') return { amount: Number(rates.afternoon) || 0, unit: 'shift', canToggleUnit: false };
+    if (p.id === 'night') return { amount: Number(rates.night) || 0, unit: 'shift', canToggleUnit: false };
+    if (p.id === 'ot') return { amount: Number(rates.ot) || 0, unit: rates.otUnit || 'hour', canToggleUnit: true };
+    const cr = rates.customShifts?.[p.id] || { amount: 0, unit: 'shift' as RateUnit };
+    return { amount: cr.amount, unit: cr.unit, canToggleUnit: true };
+  };
+
+  const updatePresetRate = (p: ShiftPreset, amount: number, unit?: RateUnit) => {
+    const clean = Math.max(0, amount);
+    if (p.id === 'morning') onRatesChange({ ...rates, morning: clean });
+    else if (p.id === 'afternoon') onRatesChange({ ...rates, afternoon: clean });
+    else if (p.id === 'night') onRatesChange({ ...rates, night: clean });
+    else if (p.id === 'ot') onRatesChange({ ...rates, ot: clean, otUnit: unit || rates.otUnit || 'hour' });
+    else {
+      onRatesChange({
+        ...rates,
+        customShifts: {
+          ...(rates.customShifts || {}),
+          [p.id]: { amount: clean, unit: unit || rates.customShifts?.[p.id]?.unit || 'shift' },
+        },
+      });
+    }
+  };
+
+  const handleCustomIconUpload = async (
+    file: File,
+    onApplyIcon: (dataUrl: string) => void
+  ) => {
+    if (!file.type.startsWith('image/')) return;
+    try {
+      const dataUrl = await compressCustomShiftIconFile(file);
+      onApplyIcon(dataUrl);
+    } catch {
+      // Ignore invalid image file
+    }
+  };
 
   const handleAddCustomPreset = (e: React.FormEvent) => {
     e.preventDefault();
@@ -197,78 +330,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       short,
       newStart,
       newEnd,
-      rateNum > 0 ? { amount: rateNum, unit: newRateUnit } : undefined
+      newHasTime && rateNum > 0 ? { amount: rateNum, unit: newRateUnit } : undefined,
+      { hasTime: newHasTime, colorKey: newColorKey, icon: newIcon }
     );
     setNewLabel('');
     setNewShort('');
     setNewRate('');
-  };
-
-  const handleApplyBgUrl = () => {
-    const trimmed = bgUrlInput.trim();
-    if (!trimmed) return;
-    onBgChange({
-      ...bg,
-      type: 'image',
-      value: trimmed,
-      fit: 'cover',
-      scale: 100,
-      posX: 50,
-      posY: 50,
-    });
-  };
-
-  const handlePreviewPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isImageBg) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    previewPanRef.current = { x: e.clientX, y: e.clientY };
-  };
-
-  const handlePreviewPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isImageBg || !previewPanRef.current) return;
-    const dx = e.clientX - previewPanRef.current.x;
-    const dy = e.clientY - previewPanRef.current.y;
-    previewPanRef.current = { x: e.clientX, y: e.clientY };
-    const curX = bg.posX ?? 50;
-    const curY = bg.posY ?? getBgPosYDefault(bg.position);
-    const nextX = Math.max(0, Math.min(100, Math.round((curX - dx * 0.45) * 10) / 10));
-    const nextY = Math.max(0, Math.min(100, Math.round((curY - dy * 0.45) * 10) / 10));
-    const nextPos: BgPosition = nextY <= 25 ? 'top' : nextY >= 75 ? 'bottom' : 'center';
-    onBgChange({ ...bg, posX: nextX, posY: nextY, position: nextPos });
-  };
-
-  const handlePreviewPointerUp = () => {
-    previewPanRef.current = null;
-  };
-
-  const handleDropBg = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDraggingBg(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      onUploadWallpapers(e.dataTransfer.files);
-    }
-  };
-
-  const handleRateNum = (
-    key: 'baseSalary' | 'fixedAllowance' | 'morning' | 'afternoon' | 'night' | 'ot',
-    raw: string
-  ) => {
-    const val = Math.max(0, Number(raw) || 0);
-    onRatesChange({ ...rates, [key]: val });
-  };
-
-  const handleCustomShiftRate = (presetId: string, patch: Partial<CustomShiftRate>) => {
-    const current = rates.customShifts?.[presetId] || { amount: 0, unit: 'shift' as RateUnit };
-    onRatesChange({
-      ...rates,
-      customShifts: {
-        ...(rates.customShifts || {}),
-        [presetId]: {
-          amount: patch.amount !== undefined ? Math.max(0, patch.amount) : current.amount,
-          unit: patch.unit || current.unit,
-        },
-      },
-    });
+    setNewHasTime(true);
+    setNewColorKey('custom');
+    setNewIcon('star');
+    setAddShiftOpen(false);
   };
 
   const handleAddExtraItem = (label: string, amount: number, kind: 'income' | 'deduction') => {
@@ -281,18 +352,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       kind,
       enabled: true,
     };
-    onRatesChange({
-      ...rates,
-      extraItems: [...extraItems, nextItem],
-    });
+    onRatesChange({ ...rates, extraItems: [...extraItems, nextItem] });
   };
 
-  const handleSubmitExtraItem = (e: React.FormEvent) => {
+  const handleSubmitExtraForm = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!extraLabel.trim()) return;
-    handleAddExtraItem(extraLabel, Number(extraAmount) || 0, extraKind);
+    const amt = Math.max(0, Number(extraAmount) || 0);
+    if (!extraLabel.trim() || amt <= 0) return;
+    handleAddExtraItem(extraLabel, amt, extraKind);
     setExtraLabel('');
     setExtraAmount('');
+    setSalarySheetOpen(null);
   };
 
   const handleUpdateExtraItem = (id: string, patch: Partial<ExtraPayItem>) => {
@@ -309,10 +379,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     });
   };
 
-  const extraNetMonthly = extraItems.reduce((sum, it) => {
-    if (!it.enabled) return sum;
-    return sum + (it.kind === 'deduction' ? -it.amount : it.amount);
-  }, 0);
+  const monthlyFixedNet =
+    (Number(rates.baseSalary) || 0) +
+    (Number(rates.fixedAllowance) || 0) +
+    extraItems.reduce((sum, it) => {
+      if (!it.enabled) return sum;
+      return sum + (it.kind === 'deduction' ? -it.amount : it.amount);
+    }, 0);
 
   const fmtLastSynced = (ts: number) => {
     if (!ts) return 'ยังไม่เคยซิงค์';
@@ -328,11 +401,47 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const editingPreset = editingPresetId
+    ? presets.find((p) => p.id === editingPresetId) || null
+    : null;
+
+  const alarmLabel =
+    ALARM_OPTIONS.find((o) => Number(o.value) === alarmOffset)?.label || 'ปิดการแจ้งเตือน';
+
   return (
-    <section className="settings-page" aria-label="ตั้งค่าระบบและโปรไฟล์">
-      {/* Row 0: Cloud Account & Multi-Device Sync */}
+    <section className="v5-settings-hub" aria-label="ตั้งค่าระบบและโปรไฟล์">
+      {/* 1. Profile Summary Hub Row -> opens ThemeCustomizeView */}
+      <article className="side-card glass-card v5-profile-hub-card">
+        <div className="v5-profile-hub-row">
+          <div className="v5-hub-left">
+            <span className="avatar-circle avatar-lg" style={{ width: 48, height: 48 }}>
+              <img src={currentAvatarSrc} alt="รูปโปรไฟล์" className="avatar-img" />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <strong className="v5-profile-hub-name">
+                {profile.name || 'พยาบาลคนเก่ง'}
+              </strong>
+              <div className="card-sub">
+                {[profile.ward || 'ICU', profile.position, 'แก้ไข Avatar & พื้นหลัง']
+                  .filter(Boolean)
+                  .join(' · ')}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-soft btn-sm"
+            onClick={() => handleSetSubView('customize')}
+          >
+            <span>แก้ไข</span>
+            <ChevronRight size={14} />
+          </button>
+        </div>
+      </article>
+
+      {/* 2. Cloud Account & Multi-Device Sync */}
       {cloudEnabled && (
-        <article className="side-card cloud-sync-card">
+        <article className="side-card glass-card cloud-sync-card">
           <div className="card-head">
             <div className="card-title-row">
               {syncStatus === 'offline' ? (
@@ -345,14 +454,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <span className="card-sub">
               {authEmail
                 ? `ซิงค์ล่าสุด: ${fmtLastSynced(lastSyncedAt)}`
-                : 'สำรองตารางเวรและรูปภาพอัตโนมัติ ไม่หายแม้เปลี่ยนมือถือ'}
+                : 'ข้อมูลไม่หายแม้เปลี่ยนมือถือ'}
             </span>
           </div>
 
           {!authEmail ? (
             <div className="cloud-sync-guest">
               <p className="cloud-sync-desc">
-                ตอนนี้ข้อมูลถูกเก็บไว้เฉพาะในเครื่องนี้เท่านั้น — เข้าสู่ระบบหรือสมัครสมาชิกเพื่อซิงค์ข้อมูลทั้งหมดในเครื่องนี้ขึ้นคลาวด์อย่างปลอดภัย (<strong>ข้อมูลเดิมในเครื่องไม่หาย</strong>)
+                ตอนนี้ข้อมูลเก็บเฉพาะในเครื่องนี้ — เข้าสู่ระบบด้วย Google หรืออีเมลเพื่อซิงค์ขึ้นคลาวด์ (<strong>ข้อมูลเดิมในเครื่องไม่หาย</strong>)
               </p>
               <button
                 type="button"
@@ -375,15 +484,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       : syncStatus === 'synced'
                         ? 'ซิงค์แล้ว'
                         : syncStatus === 'offline'
-                          ? 'ออฟไลน์ (รอซิงค์)'
-                          : syncStatus === 'error'
-                            ? 'ซิงค์ไม่สำเร็จ'
-                            : 'พร้อมซิงค์'}
+                          ? 'ออฟไลน์'
+                          : 'พร้อมซิงค์'}
                   </span>
                 </div>
-                <span className="card-sub">
-                  ซิงค์อัตโนมัติทุกครั้งที่แก้ไขตารางเวร เรทค่าเวร ธีม และรูปภาพ
-                </span>
+                <span className="card-sub">ซิงค์อัตโนมัติทั้งตารางเวร เรทค่าเวร ธีม และรูปภาพ</span>
               </div>
 
               <div className="cloud-account-actions">
@@ -447,1061 +552,1058 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </article>
       )}
 
-      {/* Row 1: Shift Presets Manager + Calendar Background Studio */}
-      <div className="settings-grid">
-        {/* Shift Time Presets Manager */}
-        <article className="side-card">
-          <div className="card-head">
-            <div className="card-title-row">
-              <Clock size={16} className="accent-icon" />
-              <h2 className="card-title">ตั้งค่าเวลาเวรมาตรฐาน</h2>
+      {/* 3. Main 2-Column Grid on Desktop / Stacked Hub on Mobile */}
+      <div className="v5-hub-2col">
+        {/* Section A: Compact Shift Presets, Times & Rates */}
+        <article className="side-card glass-card">
+          <div className="v5-hub-section-head">
+            <div>
+              <div className="card-title-row">
+                <Clock size={16} className="accent-icon" />
+                <h2 className="card-title">ตั้งค่าเวร เวลา และค่าเวร</h2>
+              </div>
+              <span className="card-sub">แตะปุ่มดินสอเพื่อแก้เวลาและค่าตอบแทนแต่ละกะ</span>
             </div>
-            <span className="card-sub">ปรับเวลาเริ่มต้น–สิ้นสุดของแต่ละเวร</span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setAddShiftOpen(true)}
+            >
+              <Plus size={14} />
+              <span>เพิ่มเวร</span>
+            </button>
           </div>
 
-          <div className="preset-table">
+          <div className="v5-hub-list">
             {presets.map((p) => {
               const hrs = p.hasTime ? calcShiftHours(p) : 0;
               return (
-                <div key={p.id} className="preset-row">
-                  <div className="preset-main">
-                    <div className="preset-title-group">
-                      <span className={`badge b-${p.colorKey || 'custom'}`}>
-                        <ShiftIcon name={p.icon} size={12} />
-                        <span>{p.short}</span>
+                <div key={p.id} className="v5-hub-row">
+                  <div className="v5-hub-left">
+                    <span className={`v5-shift-dot s-${p.colorKey || 'custom'}`}>
+                      <ShiftIcon name={p.icon} size={16} />
+                    </span>
+                    <div className="v5-hub-text">
+                      <strong>
+                        {p.label} ({p.short})
+                      </strong>
+                      <span>
+                        {p.hasTime
+                          ? `${p.start} – ${p.end} (${fmtH(hrs)} ชม.) · ${getPresetRateLabel(p)}`
+                          : 'เต็มวัน (ไม่นับชั่วโมง)'}
                       </span>
-                      <strong>{p.label}</strong>
-                    </div>
-                    <div className="preset-head-right">
-                      {p.hasTime ? (
-                        <span className="preset-hrs">{fmtH(hrs)} ชม.</span>
-                      ) : (
-                        <span className="card-sub">เต็มวัน</span>
-                      )}
-                      {!p.builtin && (
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          onClick={() => onDeletePreset(p.id)}
-                          title={`ลบเวร ${p.label}`}
-                          aria-label={`ลบเวร ${p.label}`}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
                     </div>
                   </div>
-
-                  {p.hasTime && (
-                    <div className="preset-times-wrap">
-                      <span className="preset-time-lbl">ตั้งแต่</span>
-                      <TimePicker
-                        value={p.start || '08:00'}
-                        onChange={(v) => onUpdatePresetTime(p.id, 'start', v)}
-                        ariaLabel={`เวลาเริ่มเวร${p.label}`}
-                      />
-                      <span className="preset-time-sep" aria-hidden="true">–</span>
-                      <span className="preset-time-lbl">ถึง</span>
-                      <TimePicker
-                        value={p.end || '16:00'}
-                        onChange={(v) => onUpdatePresetTime(p.id, 'end', v)}
-                        ariaLabel={`เวลาเลิกเวร${p.label}`}
-                      />
-                    </div>
-                  )}
+                  <div className="v5-hub-actions">
+                    <button
+                      type="button"
+                      className="btn-icon btn-icon-xs"
+                      onClick={() => setEditingPresetId(p.id)}
+                      aria-label={`แก้ไขเวร ${p.label}`}
+                      title="แก้ไขชื่อ สี เวลา และค่าเวร"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon btn-icon-xs btn-danger-ghost"
+                      disabled={presets.length <= 1}
+                      onClick={() => onDeletePreset(p.id)}
+                      aria-label={`ลบเวร ${p.label}`}
+                      title={presets.length <= 1 ? 'ต้องมีประเภทเวรอย่างน้อย 1 รายการ' : 'ลบเวรนี้'}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               );
             })}
           </div>
 
-          <form className="add-shift-box" onSubmit={handleAddCustomPreset}>
-            <div className="add-shift-title">
-              <Plus size={14} />
-              <span>เพิ่มประเภทเวรใหม่ (เช่น เวรครึ่งวัน, On-call, อบรม)</span>
-            </div>
-            <div className="add-shift-row">
-              <div className="add-shift-names">
-                <input
-                  type="text"
-                  className="input-sm add-shift-label"
-                  placeholder="ชื่อเวร (เช่น ควงบ่าย)"
-                  value={newLabel}
-                  onChange={(e) => setNewLabel(e.target.value)}
-                  maxLength={18}
-                />
-                <input
-                  type="text"
-                  className="input-sm add-shift-short"
-                  placeholder="ย่อ"
-                  value={newShort}
-                  onChange={(e) => setNewShort(e.target.value)}
-                  maxLength={4}
-                />
-              </div>
-              <div className="add-shift-times">
-                <TimePicker
-                  value={newStart}
-                  onChange={setNewStart}
-                  ariaLabel="เวลาเริ่มเวรใหม่"
-                />
-                <span className="preset-time-sep" aria-hidden="true">–</span>
-                <TimePicker
-                  value={newEnd}
-                  onChange={setNewEnd}
-                  ariaLabel="เวลาเลิกเวรใหม่"
-                />
-              </div>
-              <div className="add-shift-action">
-                <div className="input-group add-shift-rate-group">
-                  <span className="input-adorn input-currency">฿</span>
-                  <input
-                    type="number"
-                    min={0}
-                    step={10}
-                    className="input-group-control input-num"
-                    placeholder="ค่าเวร (ถ้ามี)"
-                    value={newRate}
-                    onChange={(e) => setNewRate(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="unit-toggle-pill"
-                    onClick={() => setNewRateUnit((u) => (u === 'shift' ? 'hour' : 'shift'))}
-                    title="สลับหน่วยค่าเวร (/เวร หรือ /ชม.)"
-                  >
-                    {newRateUnit === 'hour' ? '/ชม.' : '/เวร'}
-                  </button>
-                </div>
-                <button type="submit" className="btn-primary add-shift-submit">
-                  <Plus size={14} />
-                  <span>เพิ่มเวร</span>
-                </button>
-              </div>
-            </div>
-          </form>
-
-          <div className="settings-foot-row">
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={onSyncPresetsToMonth}
-            >
+          <div className="settings-foot-row" style={{ marginTop: 4 }}>
+            <button type="button" className="btn-ghost" onClick={onSyncPresetsToMonth}>
               <RefreshCw size={14} />
-              <span>อัปเดตเวลาให้เวรเดิมในเดือนนี้ด้วย</span>
+              <span>อัปเดตเวลาให้เวรเดิมในเดือนนี้</span>
             </button>
-            <button
-              type="button"
-              className="btn-ghost danger"
-              onClick={onResetPresets}
-            >
+            <button type="button" className="btn-ghost danger" onClick={onResetPresets}>
               <RotateCcw size={14} />
               <span>รีเซ็ตค่าเริ่มต้น</span>
             </button>
           </div>
         </article>
 
-        {/* Calendar Background Studio */}
-        <article className="side-card">
-          <div className="card-head">
-            <div className="card-title-row">
-              <ImageIcon size={16} className="accent-icon" />
-              <h2 className="card-title">พื้นหลังปฏิทิน (Background Studio)</h2>
-            </div>
-            <span className="card-sub">ลากรูปมาวางหรือเลือกจากคลัง</span>
-          </div>
-
-          {/* Live Mini Preview with Drag & Drop + Pan */}
-          <div
-            className={`bg-preview-box${isDraggingBg ? ' drag-over' : ''}${isImageBg ? ' is-draggable' : ''}`}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDraggingBg(true);
-            }}
-            onDragLeave={() => setIsDraggingBg(false)}
-            onDrop={handleDropBg}
-            onPointerDown={handlePreviewPointerDown}
-            onPointerMove={handlePreviewPointerMove}
-            onPointerUp={handlePreviewPointerUp}
-            onPointerCancel={handlePreviewPointerUp}
-          >
-            {hasBg && (
-              <BgLayer bg={bg} wallpaperGallery={wallpaperGallery} className="bg-layer" />
-            )}
-            <div className="bg-preview-sample">
-              <div className="bg-preview-tile">
-                <span>1</span>
-                <span className="badge b-morning">เช้า</span>
-              </div>
-              <div className="bg-preview-tile">
-                <span>2</span>
-                <span className="badge b-afternoon">บ่าย</span>
-              </div>
-              <div className="bg-preview-tile">
-                <span>3</span>
-                <span className="badge b-night">ดึก</span>
-              </div>
-            </div>
-            {isImageBg && (
-              <span className="bg-preview-hint">
-                <Move size={11} />
-                <span>ลากเพื่อจัดตำแหน่ง</span>
-              </span>
-            )}
-          </div>
-
-          <div className="upload-row">
-            <label className="file-label">
-              <Upload size={14} />
-              <span>อัปโหลดรูปจากคลังภาพ</span>
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                className="sr-file-input"
-                onChange={(e) => {
-                  if (e.target.files?.length) {
-                    onUploadWallpapers(e.target.files);
-                    e.target.value = '';
-                  }
-                }}
-              />
-            </label>
-            {isImageBg && (
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={onAdjustWallpaper}
-              >
-                <Crop size={14} />
-                <span>ปรับขนาด / จัดตำแหน่ง</span>
-              </button>
-            )}
-            {bg.type !== 'none' && (
-              <button
-                type="button"
-                className="btn-ghost danger"
-                onClick={() => onBgChange({ ...bg, type: 'none', value: '' })}
-              >
-                ล้างพื้นหลัง
-              </button>
-            )}
-          </div>
-
-          {/* Personal Background Gallery (IndexedDB) */}
-          <div className="field">
-            <label>คลังรูปพื้นหลังของฉัน ({wallpaperGallery.length})</label>
-            <div className="bg-gallery-grid">
-              {wallpaperGallery.length === 0 ? (
-                <div className="bg-gallery-empty">
-                  ยังไม่มีรูปในคลัง · อัปโหลดหรือลากรูปมาวางด้านบนเพื่อเก็บไว้ใช้ซ้ำได้ทันที
-                </div>
-              ) : (
-                wallpaperGallery.map((item) => {
-                  const isActive = bg.type === 'gallery' && bg.value === item.id;
-                  return (
-                    <div
-                      key={item.id}
-                      className={`bg-gallery-item${isActive ? ' active' : ''}`}
-                      onClick={() =>
-                        onBgChange({ ...bg, type: 'gallery', value: item.id })
-                      }
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          onBgChange({ ...bg, type: 'gallery', value: item.id });
-                        }
-                      }}
-                    >
-                      <img src={item.dataUrl} alt="ภาพพื้นหลังที่บันทึกไว้" />
-                      <button
-                        type="button"
-                        className="bg-gallery-del"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDeleteWallpaper(item.id);
-                        }}
-                        aria-label="ลบรูปพื้นหลังนี้"
-                        title="ลบรูปนี้"
-                      >
-                        <X size={11} />
-                      </button>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          {/* URL Input */}
-          <div className="field">
-            <label htmlFor="bgUrlField">หรือวางลิงก์รูปภาพ (URL)</label>
-            <div className="url-row">
-              <input
-                id="bgUrlField"
-                type="url"
-                className="input-sm"
-                placeholder="https://example.com/pastel-wallpaper.jpg"
-                value={bgUrlInput}
-                onChange={(e) => setBgUrlInput(e.target.value)}
-              />
-              <button type="button" className="btn-ghost" onClick={handleApplyBgUrl}>
-                ใช้ลิงก์
-              </button>
-            </div>
-          </div>
-
-          {/* 4 Pastel Presets */}
-          <div className="field">
-            <label>พื้นหลังพาสเทลสำเร็จรูป</label>
-            <div className="bg-presets-grid">
-              {BG_PRESET_ITEMS.map((item) => {
-                const isActive =
-                  (item.id === 'none' && bg.type === 'none') ||
-                  (bg.type === 'preset' && bg.value === item.id);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`bg-preset-btn${item.isPastel ? ' is-pastel' : ''}${isActive ? ' active' : ''}`}
-                    style={
-                      item.id !== 'none'
-                        ? { background: BG_PRESETS[item.id] }
-                        : undefined
-                    }
-                    onClick={() =>
-                      onBgChange({
-                        ...bg,
-                        type: item.id === 'none' ? 'none' : 'preset',
-                        value: item.id === 'none' ? '' : item.id,
-                      })
-                    }
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Position Selector */}
-          <div className="field">
-            <label>ตำแหน่งรูปภาพ</label>
-            <div className="bg-pos-segmented">
-              {BG_POS_ITEMS.map((pos) => {
-                const active = (bg.position || 'center') === pos.id;
-                return (
-                  <button
-                    key={pos.id}
-                    type="button"
-                    className={`bg-pos-btn${active ? ' active' : ''}`}
-                    onClick={() =>
-                      onBgChange({
-                        ...bg,
-                        position: pos.id,
-                        posX: 50,
-                        posY: getBgPosYDefault(pos.id),
-                      })
-                    }
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="bg-pos-pill"
-                        className="bg-pos-pill"
-                        transition={{ type: 'spring', stiffness: 440, damping: 34 }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span>{pos.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Image Fit & Resize Controls (when using an image wallpaper) */}
-          {isImageBg && (
-            <>
-              <div className="field">
-                <label>การจัดวางรูปพื้นหลัง</label>
-                <div className="bg-fit-segmented">
-                  <button
-                    type="button"
-                    className={`bg-pos-btn${bgFit === 'cover' ? ' active' : ''}`}
-                    onClick={() => onBgChange({ ...bg, fit: 'cover' })}
-                  >
-                    {bgFit === 'cover' && (
-                      <motion.span
-                        layoutId="bg-fit-pill"
-                        className="bg-pos-pill"
-                        transition={{ type: 'spring', stiffness: 440, damping: 34 }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <Maximize2 size={12} />
-                    <span>เต็มกรอบ</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`bg-pos-btn${bgFit === 'contain' ? ' active' : ''}`}
-                    onClick={() => onBgChange({ ...bg, fit: 'contain' })}
-                  >
-                    {bgFit === 'contain' && (
-                      <motion.span
-                        layoutId="bg-fit-pill"
-                        className="bg-pos-pill"
-                        transition={{ type: 'spring', stiffness: 440, damping: 34 }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <Minimize2 size={12} />
-                    <span>พอดีรูป</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="slider-group">
-                <div className="slider-head">
-                  <span>ขนาดรูป (ย่อ / ขยาย)</span>
-                  <div className="bg-scale-head-right">
-                    {bgScalePct !== 100 && (
-                      <button
-                        type="button"
-                        className="bg-scale-reset-btn"
-                        onClick={() => onBgChange({ ...bg, scale: 100, posX: 50, posY: 50 })}
-                      >
-                        รีเซ็ต
-                      </button>
-                    )}
-                    <span className="slider-badge">{bgScalePct}%</span>
-                  </div>
-                </div>
-                <div className="img-adjust-zoom-row">
-                  <button
-                    type="button"
-                    className="btn-icon img-adjust-step-btn"
-                    onClick={() =>
-                      onBgChange({ ...bg, scale: Math.max(40, bgScalePct - 10) })
-                    }
-                    aria-label="ย่อรูปพื้นหลัง"
-                    title="ย่อรูป"
-                  >
-                    <ZoomOut size={14} />
-                  </button>
-                  <input
-                    type="range"
-                    className="slider-input"
-                    min={40}
-                    max={250}
-                    value={bgScalePct}
-                    aria-label="ปรับขนาดรูปพื้นหลัง"
-                    style={
-                      {
-                        '--range-pct': `${Math.max(0, Math.min(100, ((bgScalePct - 40) / 210) * 100))}%`,
-                      } as React.CSSProperties
-                    }
-                    onChange={(e) =>
-                      onBgChange({ ...bg, scale: Number(e.target.value) })
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="btn-icon img-adjust-step-btn"
-                    onClick={() =>
-                      onBgChange({ ...bg, scale: Math.min(250, bgScalePct + 10) })
-                    }
-                    aria-label="ขยายรูปพื้นหลัง"
-                    title="ขยายรูป"
-                  >
-                    <ZoomIn size={14} />
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* Opacity & Blur Sliders */}
-          <div className="slider-group">
-            <div className="slider-head">
-              <span>ความชัดพื้นหลัง</span>
-              <span className="slider-badge">{bg.opacity}%</span>
-            </div>
-            <input
-              type="range"
-              className="slider-input"
-              min={5}
-              max={85}
-              value={bg.opacity}
-              style={{ '--range-pct': `${Math.max(0, Math.min(100, ((bg.opacity - 5) / 80) * 100))}%` } as React.CSSProperties}
-              onChange={(e) =>
-                onBgChange({ ...bg, opacity: Number(e.target.value) })
-              }
-            />
-          </div>
-
-          <div className="slider-group">
-            <div className="slider-head">
-              <span>ความเบลอพื้นหลัง</span>
-              <span className="slider-badge">{bg.blur}px</span>
-            </div>
-            <input
-              type="range"
-              className="slider-input"
-              min={0}
-              max={14}
-              value={bg.blur}
-              style={{ '--range-pct': `${Math.max(0, Math.min(100, (bg.blur / 14) * 100))}%` } as React.CSSProperties}
-              onChange={(e) =>
-                onBgChange({ ...bg, blur: Number(e.target.value) })
-              }
-            />
-          </div>
-        </article>
-      </div>
-
-      {/* Row 2: Personal Info, Kawaii Avatar Studio & Salary/Rates */}
-      <article className="side-card">
-        <div className="card-head">
-          <div className="card-title-row">
-            <UserCircle2 size={16} className="accent-icon" />
-            <h2 className="card-title">ข้อมูลส่วนตัว, รูปโปรไฟล์ และอัตราเงินเดือน/ค่าเวร</h2>
-          </div>
-          <span className="card-sub">ใช้คำนวณรายได้รายเดือนและสถิติรายปี</span>
-        </div>
-
-        {/* Kawaii Avatar Studio */}
-        <div className="avatar-studio">
-          <div className="avatar-studio-left">
-            <span className="avatar-circle avatar-lg">
-              <img src={currentAvatarSrc} alt="รูปโปรไฟล์ปัจจุบัน" className="avatar-img" />
-            </span>
-            <div className="avatar-studio-actions">
-              <strong style={{ fontSize: 13 }}>รูปโปรไฟล์คาวาอี้ (Avatar Studio)</strong>
-              <span className="card-sub">เลือกตัวละครน่ารัก หรืออัปโหลดรูปตัวเอง</span>
-              <div className="avatar-studio-btn-row">
-                <label className="file-label" style={{ padding: '6px 12px', fontSize: 12 }}>
-                  <Upload size={13} />
-                  <span>อัปโหลดรูปโปรไฟล์</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="sr-file-input"
-                    onChange={(e) => {
-                      if (e.target.files?.length) {
-                        onUploadAvatars(e.target.files);
-                        e.target.value = '';
-                      }
-                    }}
-                  />
-                </label>
-                {isCustomGalleryAvatar && (
-                  <button
-                    type="button"
-                    className="btn-ghost btn-sm"
-                    onClick={onAdjustAvatar}
-                  >
-                    <Crop size={13} />
-                    <span>ปรับขนาดรูปนี้</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="avatar-presets-grid">
-            {KAWAII_AVATARS.map((av) => {
-              const active =
-                profile.avatar?.type === 'preset' && profile.avatar?.value === av.id;
-              return (
-                <button
-                  key={av.id}
-                  type="button"
-                  className={`avatar-preset-btn${active ? ' active' : ''}`}
-                  onClick={() =>
-                    onProfileChange({
-                      ...profile,
-                      avatar: { type: 'preset', value: av.id },
-                    })
-                  }
-                >
-                  <span className="avatar-preset-thumb">
-                    <img src={av.img} alt={av.name} />
-                  </span>
-                  <span>{av.name}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="avatar-my-gallery">
-            <span className="card-sub" style={{ fontWeight: 600 }}>
-              คลังรูปโปรไฟล์ของฉัน ({avatarGallery.length})
-            </span>
-            <div className="avatar-my-grid">
-              {avatarGallery.length === 0 ? (
-                <div className="avatar-my-empty">
-                  ยังไม่มีรูปโปรไฟล์ที่อัปโหลดเอง · กด &ldquo;อัปโหลดรูปโปรไฟล์&rdquo; เพื่อเพิ่มได้หลายรูป
-                </div>
-              ) : (
-                avatarGallery.map((item) => {
-                  const active =
-                    profile.avatar?.type === 'gallery' && profile.avatar?.value === item.id;
-                  return (
-                    <div
-                      key={item.id}
-                      className={`avatar-my-item${active ? ' active' : ''}`}
-                      onClick={() =>
-                        onProfileChange({
-                          ...profile,
-                          avatar: { type: 'gallery', value: item.id },
-                        })
-                      }
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          onProfileChange({
-                            ...profile,
-                            avatar: { type: 'gallery', value: item.id },
-                          });
-                        }
-                      }}
-                    >
-                      <img src={item.dataUrl} alt="รูปโปรไฟล์ของฉัน" />
-                      <button
-                        type="button"
-                        className="avatar-my-del"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDeleteAvatar(item.id);
-                        }}
-                        aria-label="ลบรูปโปรไฟล์นี้"
-                        title="ลบรูปนี้"
-                      >
-                        <X size={10} />
-                      </button>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Profile & Rates Form */}
-        <div className="rate-grid">
-          <div className="field field-full-sm">
-            <label htmlFor="profName">ชื่อเล่น / ชื่อ</label>
-            <div className="input-group">
-              <span className="input-adorn" aria-hidden="true">
-                <User size={14} />
-              </span>
-              <input
-                id="profName"
-                type="text"
-                className="input-group-control"
-                placeholder="เช่น พยาบาลพลอย"
-                value={profile.name}
-                onChange={(e) => onProfileChange({ ...profile, name: e.target.value })}
-              />
-            </div>
-          </div>
-          <div className="field field-full-sm">
-            <label htmlFor="profWard">หอผู้ป่วย / วอร์ดหลัก</label>
-            <div className="input-group">
-              <span className="input-adorn" aria-hidden="true">
-                <MapPin size={14} />
-              </span>
-              <input
-                id="profWard"
-                type="text"
-                className="input-group-control"
-                placeholder="เช่น ICU, ER, Med 1"
-                value={profile.ward}
-                onChange={(e) => onProfileChange({ ...profile, ward: e.target.value })}
-              />
-            </div>
-          </div>
-          <div className="field field-full-sm">
-            <label htmlFor="rateBase">เงินเดือนประจำ</label>
-            <div className="input-group">
-              <span className="input-adorn input-currency">฿</span>
-              <input
-                id="rateBase"
-                type="number"
-                min={0}
-                step={500}
-                className="input-group-control input-num"
-                value={rates.baseSalary}
-                onChange={(e) => handleRateNum('baseSalary', e.target.value)}
-              />
-              <span className="input-suffix">/เดือน</span>
-            </div>
-          </div>
-          <div className="field field-full-sm">
-            <label htmlFor="rateFixed">ค่าประจำตำแหน่ง / พ.ต.ส.</label>
-            <div className="input-group">
-              <span className="input-adorn input-currency">฿</span>
-              <input
-                id="rateFixed"
-                type="number"
-                min={0}
-                step={100}
-                className="input-group-control input-num"
-                value={rates.fixedAllowance}
-                onChange={(e) => handleRateNum('fixedAllowance', e.target.value)}
-              />
-              <span className="input-suffix">/เดือน</span>
-            </div>
-          </div>
-          <div className="field">
-            <label htmlFor="rateMorning">ค่าเวรเช้า</label>
-            <div className="input-group">
-              <span className="input-adorn input-currency">฿</span>
-              <input
-                id="rateMorning"
-                type="number"
-                min={0}
-                step={10}
-                className="input-group-control input-num"
-                value={rates.morning ?? 0}
-                onChange={(e) => handleRateNum('morning', e.target.value)}
-              />
-              <span className="input-suffix">/เวร</span>
-            </div>
-          </div>
-          <div className="field">
-            <label htmlFor="rateAfternoon">ค่าเวรบ่าย</label>
-            <div className="input-group">
-              <span className="input-adorn input-currency">฿</span>
-              <input
-                id="rateAfternoon"
-                type="number"
-                min={0}
-                step={10}
-                className="input-group-control input-num"
-                value={rates.afternoon}
-                onChange={(e) => handleRateNum('afternoon', e.target.value)}
-              />
-              <span className="input-suffix">/เวร</span>
-            </div>
-          </div>
-          <div className="field">
-            <label htmlFor="rateNight">ค่าเวรดึก</label>
-            <div className="input-group">
-              <span className="input-adorn input-currency">฿</span>
-              <input
-                id="rateNight"
-                type="number"
-                min={0}
-                step={10}
-                className="input-group-control input-num"
-                value={rates.night}
-                onChange={(e) => handleRateNum('night', e.target.value)}
-              />
-              <span className="input-suffix">/เวร</span>
-            </div>
-          </div>
-          <div className="field">
-            <label htmlFor="rateOt">ค่า OT</label>
-            <div className="input-group">
-              <span className="input-adorn input-currency">฿</span>
-              <input
-                id="rateOt"
-                type="number"
-                min={0}
-                step={10}
-                className="input-group-control input-num"
-                value={rates.ot}
-                onChange={(e) => handleRateNum('ot', e.target.value)}
-              />
-              <button
-                type="button"
-                className="unit-toggle-pill"
-                onClick={() =>
-                  onRatesChange({
-                    ...rates,
-                    otUnit: rates.otUnit === 'shift' ? 'hour' : 'shift',
-                  })
-                }
-                title="แตะเพื่อสลับหน่วยคิดค่า OT (/ชม. หรือ /เวร)"
-              >
-                {rates.otUnit === 'shift' ? '/เวร' : '/ชม.'}
-              </button>
-            </div>
-          </div>
-
-          {customWorkPresets.map((cp) => {
-            const cr = rates.customShifts?.[cp.id] || { amount: 0, unit: 'shift' as RateUnit };
-            return (
-              <div key={cp.id} className="field">
-                <label htmlFor={`rate-${cp.id}`}>ค่าเวร{cp.label}</label>
-                <div className="input-group">
-                  <span className="input-adorn input-currency">฿</span>
-                  <input
-                    id={`rate-${cp.id}`}
-                    type="number"
-                    min={0}
-                    step={10}
-                    className="input-group-control input-num"
-                    value={cr.amount}
-                    onChange={(e) =>
-                      handleCustomShiftRate(cp.id, { amount: Number(e.target.value) || 0 })
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="unit-toggle-pill"
-                    onClick={() =>
-                      handleCustomShiftRate(cp.id, {
-                        unit: cr.unit === 'hour' ? 'shift' : 'hour',
-                      })
-                    }
-                    title="แตะเพื่อสลับหน่วย (/เวร หรือ /ชม.)"
-                  >
-                    {cr.unit === 'hour' ? '/ชม.' : '/เวร'}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Custom Extra Monthly Allowances & Deductions */}
-        <div className="extra-pay-section">
-          <div className="extra-pay-head">
+        {/* Section B: Salary, Fixed Allowances & Monthly Deductions */}
+        <article className="side-card glass-card">
+          <div className="v5-hub-section-head">
             <div>
-              <h3 className="extra-pay-title">ค่าอื่นๆ รายเดือน (+ รายรับเพิ่ม / - รายการหัก)</h3>
-              <p className="card-sub">เพิ่มค่าใบประกอบฯ ค่าหอพิเศษ เบี้ยขยัน หรือรายการหักต่างๆ ได้เอง</p>
+              <div className="card-title-row">
+                <Wallet size={16} className="accent-icon" />
+                <h2 className="card-title">เงินเดือน รายรับ และรายการหักประจำ</h2>
+              </div>
+              <span className="card-sub">คำนวณรวมในสลิปรายเดือนและสถิติปีอัตโนมัติ</span>
             </div>
-            {extraItems.length > 0 && (
-              <span className={`extra-net-badge ${extraNetMonthly < 0 ? 'is-neg' : ''}`}>
-                สุทธิ {extraNetMonthly >= 0 ? '+' : '-'}{fmtMoney(Math.abs(extraNetMonthly))}/เดือน
-              </span>
-            )}
-          </div>
-
-          <div className="extra-quick-chips" role="group" aria-label="ปุ่มลัดเพิ่มค่าอื่นๆ">
-            {EXTRA_QUICK_PRESETS.map((qp) => (
-              <button
-                key={qp.label}
-                type="button"
-                className={`extra-qchip ${qp.kind === 'deduction' ? 'is-deduct' : 'is-income'}`}
-                onClick={() => handleAddExtraItem(qp.label, qp.amount, qp.kind)}
-              >
-                <span>{qp.kind === 'deduction' ? '−' : '+'}</span>
-                <span>{qp.label}</span>
-              </button>
-            ))}
-          </div>
-
-          <form className="extra-add-form" onSubmit={handleSubmitExtraItem}>
-            <div className="extra-kind-switch" role="group" aria-label="ประเภทรายการ">
-              <button
-                type="button"
-                className={`extra-kind-btn is-income${extraKind === 'income' ? ' active' : ''}`}
-                onClick={() => setExtraKind('income')}
-              >
-                + รายรับ
-              </button>
-              <button
-                type="button"
-                className={`extra-kind-btn is-deduct${extraKind === 'deduction' ? ' active' : ''}`}
-                onClick={() => setExtraKind('deduction')}
-              >
-                − รายหัก
-              </button>
-            </div>
-
-            <input
-              type="text"
-              className="input-sm extra-label-input"
-              placeholder="ชื่อรายการ เช่น ค่าเวรเสริม, ค่าหอ ICU, ประกันสังคม..."
-              value={extraLabel}
-              onChange={(e) => setExtraLabel(e.target.value)}
-              maxLength={40}
-            />
-
-            <div className="input-group extra-amount-group">
-              <span className="input-adorn input-currency">฿</span>
-              <input
-                type="number"
-                min={0}
-                step={50}
-                className="input-group-control input-num"
-                placeholder="จำนวนเงิน"
-                value={extraAmount}
-                onChange={(e) => setExtraAmount(e.target.value)}
-              />
-              <span className="input-suffix">/เดือน</span>
-            </div>
-
-            <button type="submit" className="btn-primary" disabled={!extraLabel.trim()}>
+            <button
+              type="button"
+              className="btn btn-soft btn-sm"
+              onClick={() => {
+                setExtraKind('income');
+                setExtraLabel('');
+                setExtraAmount('');
+                setSalarySheetOpen('addExtra');
+              }}
+            >
               <Plus size={14} />
               <span>เพิ่มรายการ</span>
             </button>
-          </form>
+          </div>
 
-          {extraItems.length > 0 && (
-            <div className="extra-items-list">
-              {extraItems.map((it) => (
-                <div
-                  key={it.id}
-                  className={`extra-item-row${!it.enabled ? ' is-disabled' : ''}`}
+          <div className="v5-hub-list">
+            <div className="v5-hub-row">
+              <div className="v5-hub-text">
+                <strong>เงินเดือนฐาน</strong>
+                <span>คำนวณรวมในสรุปรายเดือน</span>
+              </div>
+              <div className="v5-hub-actions">
+                <strong className="v5-money-inline">{fmtMoney(rates.baseSalary)}</strong>
+                <button
+                  type="button"
+                  className="btn-icon btn-icon-xs"
+                  onClick={() => {
+                    setSalaryDraft(String(rates.baseSalary || ''));
+                    setSalarySheetOpen('base');
+                  }}
+                  aria-label="แก้ไขเงินเดือนฐาน"
                 >
-                  <button
-                    type="button"
-                    className={`kind-pill ${it.kind === 'deduction' ? 'is-deduct' : 'is-income'}`}
-                    onClick={() =>
-                      handleUpdateExtraItem(it.id, {
-                        kind: it.kind === 'deduction' ? 'income' : 'deduction',
-                      })
-                    }
-                    title="แตะเพื่อสลับ รายรับ (+) / รายหัก (−)"
+                  <Pencil size={14} />
+                </button>
+              </div>
+            </div>
+
+            <div className="v5-hub-row">
+              <div className="v5-hub-text">
+                <strong>เงินประจำตำแหน่ง / พ.ต.ส.</strong>
+                <span>ค่าตอบแทนวิชาชีพประจำเดือน</span>
+              </div>
+              <div className="v5-hub-actions">
+                <strong className="v5-money-inline">{fmtMoney(rates.fixedAllowance)}</strong>
+                <button
+                  type="button"
+                  className="btn-icon btn-icon-xs"
+                  onClick={() => {
+                    setSalaryDraft(String(rates.fixedAllowance || ''));
+                    setSalarySheetOpen('fixed');
+                  }}
+                  aria-label="แก้ไขค่าประจำตำแหน่ง"
+                >
+                  <Pencil size={14} />
+                </button>
+              </div>
+            </div>
+
+            {extraItems.map((item) => (
+              <div
+                key={item.id}
+                className={`v5-hub-row${!item.enabled ? ' is-muted' : ''}`}
+              >
+                <div className="v5-hub-text">
+                  <strong>{item.label}</strong>
+                  <span className={item.kind === 'deduction' ? 'is-danger-text' : ''}>
+                    {item.kind === 'deduction' ? 'รายการหักประจำเดือน' : 'รายรับเพิ่มประจำเดือน'}
+                  </span>
+                </div>
+                <div className="v5-hub-actions">
+                  <strong
+                    className={`v5-money-inline${item.kind === 'deduction' ? ' is-danger-text' : ''}`}
                   >
-                    {it.kind === 'deduction' ? '− หัก' : '+ รับ'}
-                  </button>
-
-                  <input
-                    type="text"
-                    className="input-sm extra-item-name"
-                    value={it.label}
-                    onChange={(e) => handleUpdateExtraItem(it.id, { label: e.target.value })}
-                    aria-label="ชื่อรายการค่าอื่นๆ"
-                  />
-
-                  <div className="input-group extra-item-amt">
-                    <span className="input-adorn input-currency">฿</span>
+                    {item.kind === 'deduction' ? '−' : '+'}
+                    {fmtMoney(item.amount)}
+                  </strong>
+                  <label
+                    className="ios-switch"
+                    title={item.enabled ? 'ปิดการนำมาคำนวณชั่วคราว' : 'เปิดการนำมาคำนวณ'}
+                  >
                     <input
-                      type="number"
-                      min={0}
-                      step={50}
-                      className="input-group-control input-num"
-                      value={it.amount}
+                      type="checkbox"
+                      checked={item.enabled}
                       onChange={(e) =>
-                        handleUpdateExtraItem(it.id, {
-                          amount: Math.max(0, Number(e.target.value) || 0),
-                        })
+                        handleUpdateExtraItem(item.id, { enabled: e.target.checked })
                       }
-                      aria-label={`จำนวนเงิน ${it.label}`}
                     />
-                  </div>
-
+                    <span className="ios-switch-track" />
+                  </label>
                   <button
                     type="button"
-                    role="switch"
-                    aria-checked={it.enabled}
-                    className={`ios-switch${it.enabled ? ' checked' : ''}`}
-                    onClick={() => handleUpdateExtraItem(it.id, { enabled: !it.enabled })}
-                    title={it.enabled ? 'รวมในการคำนวณ (แตะเพื่อปิดชั่วคราว)' : 'ปิดอยู่ (แตะเพื่อเปิด)'}
-                    aria-label={`เปิด/ปิด ${it.label}`}
+                    className="btn-icon btn-icon-xs btn-danger-ghost"
+                    onClick={() => handleDeleteExtraItem(item.id)}
+                    aria-label={`ลบรายการ ${item.label}`}
                   >
-                    <span className="ios-switch-thumb" />
-                  </button>
-
-                  <button
-                    type="button"
-                    className="btn-icon-xs"
-                    onClick={() => handleDeleteExtraItem(it.id)}
-                    title={`ลบ ${it.label}`}
-                    aria-label={`ลบ ${it.label}`}
-                  >
-                    <X size={14} />
+                    <Trash2 size={13} />
                   </button>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </article>
-
-      {/* Row 3: External Calendar Sync (.ics) + JSON Backup & Restore */}
-      <div className="settings-grid">
-        {/* External Calendar Sync */}
-        <article className="side-card">
-          <div className="card-head">
-            <div className="card-title-row">
-              <CalendarPlus size={16} className="accent-icon" />
-              <h2 className="card-title">เชื่อมต่อปฏิทินภายนอก (.ics)</h2>
-            </div>
-            <span className="card-sub">Apple Calendar · Google Calendar · Outlook</span>
+              </div>
+            ))}
           </div>
 
-          <div className="backup-actions">
-            <button type="button" className="btn-primary" onClick={onExportIcsMonth}>
-              <Download size={14} />
-              <span>ส่งออก .ics เดือน{THAI_MONTHS[month]}</span>
-            </button>
-            <button type="button" className="btn-ghost" onClick={onExportIcsYear}>
-              <Download size={14} />
-              <span>ส่งออกทั้งปี พ.ศ. {year + 543}</span>
-            </button>
-            <label className="btn-ghost" style={{ cursor: 'pointer' }}>
-              <Upload size={14} />
-              <span>นำเข้าไฟล์ .ics</span>
-              <input
-                type="file"
-                accept=".ics,text/calendar"
-                className="sr-file-input"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) {
-                    onImportIcs(f);
-                    e.target.value = '';
-                  }
-                }}
-              />
-            </label>
-          </div>
-          <div className="backup-meta">
-            ไฟล์ .ics จะรวมชื่อเวร เวลาเข้า-ออก หอผู้ป่วย หมายเหตุ เช็กลิสต์ และเวลาแจ้งเตือนอัตโนมัติ
-          </div>
-        </article>
-
-        {/* JSON Backup & Restore */}
-        <article className="side-card backup-card">
-          <div className="card-head">
-            <div className="card-title-row">
-              <ShieldCheck size={16} className="accent-icon" />
-              <h2 className="card-title">สำรอง & กู้คืนข้อมูล (JSON Backup)</h2>
-            </div>
-            <span className="card-sub">เก็บข้อมูลตารางเวรส่วนตัวไว้ปลอดภัย</span>
-          </div>
-
-          <div className="backup-actions">
-            <button type="button" className="btn-primary" onClick={onExportBackup}>
-              <Download size={14} />
-              <span>ดาวน์โหลดไฟล์สำรอง (.json)</span>
-            </button>
-            <label className="btn-ghost" style={{ cursor: 'pointer' }}>
-              <Upload size={14} />
-              <span>กู้คืนข้อมูลจากไฟล์</span>
-              <input
-                type="file"
-                accept=".json,application/json"
-                className="sr-file-input"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) {
-                    onImportBackup(f);
-                    e.target.value = '';
-                  }
-                }}
-              />
-            </label>
-          </div>
-
-          <div
-            className={`backup-meta${backupStatus?.tone === 'ok' ? ' ok' : backupStatus?.tone === 'err' ? ' err' : ''}`}
-          >
-            {backupStatus?.text ||
-              'ข้อมูลตารางเวรทั้งหมดบันทึกในเครื่องอัตโนมัติ แนะนำให้สำรองไฟล์เก็บไว้เมื่อย้ายเครื่อง'}
+          <div className="v5-hub-total-row">
+            <span>รวมรายรับประจำสุทธิต่อเดือน</span>
+            <strong>{fmtMoney(monthlyFixedNet)}</strong>
           </div>
         </article>
       </div>
+
+      {/* 4. Theme, Notifications, External Calendar & Backup Hub Rows */}
+      <article className="side-card glass-card">
+        <div className="card-head">
+          <h2 className="card-title">ธีม พื้นหลัง แจ้งเตือน และการสำรองข้อมูล</h2>
+        </div>
+
+        <div className="v5-hub-list">
+          {/* Open ThemeCustomizeView */}
+          <button
+            type="button"
+            className="v5-hub-row v5-hub-clickable"
+            onClick={() => handleSetSubView('customize')}
+          >
+            <div className="v5-hub-left">
+              <Palette size={17} className="accent-icon" />
+              <div className="v5-hub-text">
+                <strong>ธีมพาสเทล Avatar &amp; พื้นหลัง</strong>
+                <span>6 ธีมพาสเทล, โหมดมืด, รูปโปรไฟล์ และพื้นหลังปฏิทิน</span>
+              </div>
+            </div>
+            <div className="v5-hub-actions">
+              <span className="v5-modal-badge">{activeThemeName}</span>
+              <ChevronRight size={16} />
+            </div>
+          </button>
+
+          {/* Notifications Accordion */}
+          <div className="v5-hub-accordion">
+            <button
+              type="button"
+              className="v5-hub-row v5-hub-clickable"
+              onClick={() => setOpenDrawer((d) => (d === 'notif' ? 'none' : 'notif'))}
+              aria-expanded={openDrawer === 'notif'}
+            >
+              <div className="v5-hub-left">
+                <BellRing size={17} className="accent-icon" />
+                <div className="v5-hub-text">
+                  <strong>การแจ้งเตือนก่อนขึ้นเวร</strong>
+                  <span>{alarmLabel}</span>
+                </div>
+              </div>
+              <ChevronDown
+                size={16}
+                className={`v5-formula-chev${openDrawer === 'notif' ? ' open' : ''}`}
+              />
+            </button>
+            {openDrawer === 'notif' && (
+              <div className="v5-hub-drawer">
+                <GlassSelect
+                  value={String(alarmOffset)}
+                  onChange={(val) => onAlarmOffsetChange(Number(val) || 0)}
+                  icon={<BellRing size={14} />}
+                  title="ตั้งเวลาแจ้งเตือนก่อนขึ้นเวร"
+                  options={ALARM_OPTIONS}
+                />
+                {notifStatusText && <p className="notif-status-text">{notifStatusText}</p>}
+                <div className="notif-actions">
+                  {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={onRequestNotification}
+                    >
+                      <Bell size={14} />
+                      <span>เปิดสิทธิ์แจ้งเตือน</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-soft btn-sm"
+                    onClick={onTestNotification}
+                    disabled={notifPermission === 'unsupported'}
+                  >
+                    <BellRing size={14} />
+                    <span>ทดสอบแจ้งเตือน</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* External Calendar (.ics) Accordion */}
+          <div className="v5-hub-accordion">
+            <button
+              type="button"
+              className="v5-hub-row v5-hub-clickable"
+              onClick={() => setOpenDrawer((d) => (d === 'ics' ? 'none' : 'ics'))}
+              aria-expanded={openDrawer === 'ics'}
+            >
+              <div className="v5-hub-left">
+                <CalendarPlus size={17} className="accent-icon" />
+                <div className="v5-hub-text">
+                  <strong>เชื่อมต่อปฏิทินภายนอก (.ics)</strong>
+                  <span>Apple Calendar · Google Calendar · Outlook</span>
+                </div>
+              </div>
+              <ChevronDown
+                size={16}
+                className={`v5-formula-chev${openDrawer === 'ics' ? ' open' : ''}`}
+              />
+            </button>
+            {openDrawer === 'ics' && (
+              <div className="v5-hub-drawer">
+                <div className="backup-actions">
+                  <button type="button" className="btn-primary" onClick={onExportIcsMonth}>
+                    <Download size={14} />
+                    <span>ส่งออก .ics เดือน{THAI_MONTHS[month]}</span>
+                  </button>
+                  <button type="button" className="btn-ghost" onClick={onExportIcsYear}>
+                    <Download size={14} />
+                    <span>ส่งออกทั้งปี พ.ศ. {year + 543}</span>
+                  </button>
+                  <label className="btn-ghost" style={{ cursor: 'pointer' }}>
+                    <Upload size={14} />
+                    <span>นำเข้าไฟล์ .ics</span>
+                    <input
+                      type="file"
+                      accept=".ics,text/calendar"
+                      className="sr-file-input"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          onImportIcs(file);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* CSV / JSON Backup Accordion */}
+          <div className="v5-hub-accordion">
+            <button
+              type="button"
+              className="v5-hub-row v5-hub-clickable"
+              onClick={() => setOpenDrawer((d) => (d === 'backup' ? 'none' : 'backup'))}
+              aria-expanded={openDrawer === 'backup'}
+            >
+              <div className="v5-hub-left">
+                <ShieldCheck size={17} className="accent-icon" />
+                <div className="v5-hub-text">
+                  <strong>ส่งออก CSV &amp; สำรอง/กู้คืนข้อมูล (JSON)</strong>
+                  <span>ส่งออก Excel (UTF-8) หรือไฟล์สำรองข้อมูลส่วนตัว</span>
+                </div>
+              </div>
+              <ChevronDown
+                size={16}
+                className={`v5-formula-chev${openDrawer === 'backup' ? ' open' : ''}`}
+              />
+            </button>
+            {openDrawer === 'backup' && (
+              <div className="v5-hub-drawer">
+                <div className="backup-actions">
+                  <button type="button" className="btn-primary" onClick={onExportBackup}>
+                    <Download size={14} />
+                    <span>ดาวน์โหลดไฟล์สำรอง (.json)</span>
+                  </button>
+                  <label className="btn-ghost" style={{ cursor: 'pointer' }}>
+                    <Upload size={14} />
+                    <span>กู้คืนข้อมูลจากไฟล์</span>
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      className="sr-file-input"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          onImportBackup(file);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+                  <button type="button" className="btn-ghost" onClick={onExportCsv}>
+                    <Download size={14} />
+                    <span>ส่งออก CSV (Excel)</span>
+                  </button>
+                </div>
+                {backupStatus?.text && (
+                  <div
+                    className={`backup-meta${backupStatus.tone === 'ok' ? ' ok' : backupStatus.tone === 'err' ? ' err' : ''}`}
+                  >
+                    {backupStatus.text}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </article>
+
+      {/* Portal Sheet 1: Edit Existing Shift (Name, Icon, Color, Time & Pay Rate) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {editingPreset && (
+              <motion.div
+                key="settings-edit-preset-backdrop"
+                className="modal-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`แก้ไขเวร ${editingPreset.label}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1, transition: { duration: 0.16, ease: 'easeOut' } }}
+                exit={{ opacity: 0, transition: { duration: 0.16, ease: 'easeIn' } }}
+                onMouseDown={(e) => {
+                  if (e.target === e.currentTarget) setEditingPresetId(null);
+                }}
+              >
+                <motion.div
+                  className="modal-sheet glass-modal v5-edit-sheet"
+                  initial={isMobileSheet ? { y: '100%' } : { opacity: 0, scale: 0.95, y: 12 }}
+                  animate={
+                    isMobileSheet
+                      ? { y: 0, transition: { type: 'spring', stiffness: 420, damping: 36, mass: 0.85 } }
+                      : { opacity: 1, scale: 1, y: 0, transition: { type: 'spring', stiffness: 440, damping: 34, mass: 0.8 } }
+                  }
+                  exit={
+                    isMobileSheet
+                      ? { y: '100%', transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } }
+                      : { opacity: 0, scale: 0.96, y: 8, transition: { duration: 0.16, ease: [0.32, 0.72, 0, 1] } }
+                  }
+                >
+                  <div className="modal-grab-handle" aria-hidden="true" />
+                  <div className="modal-head">
+                    <div className="v5-hub-left">
+                      <span className={`v5-shift-dot s-${editingPreset.colorKey || 'custom'}`}>
+                        <ShiftIcon name={editingPreset.icon} size={15} />
+                      </span>
+                      <div>
+                        <h3>แก้ไขเวร {editingPreset.label}</h3>
+                        <p className="modal-sub">ปรับชื่อ ไอคอน สีป้าย โหมดเวลา และค่าเวรได้อิสระ</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      onClick={() => setEditingPresetId(null)}
+                      aria-label="ปิดหน้าต่าง"
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+                  <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div className="field">
+                      <label>ชื่อเวร &amp; ตัวย่อ</label>
+                      <div className="add-shift-names">
+                        <input
+                          type="text"
+                          className="input-sm"
+                          placeholder="ชื่อเวร"
+                          value={editingPreset.label}
+                          onChange={(e) =>
+                            onUpdatePreset(editingPreset.id, { label: e.target.value })
+                          }
+                        />
+                        <input
+                          type="text"
+                          className="input-sm"
+                          placeholder="ย่อ"
+                          maxLength={4}
+                          value={editingPreset.short}
+                          onChange={(e) =>
+                            onUpdatePreset(editingPreset.id, { short: e.target.value })
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <div className="field">
+                      <label>ไอคอนเวร</label>
+                      <div className="v5-icon-picker-grid">
+                        {SHIFT_ICON_OPTIONS.map((ic) => {
+                          const active = (editingPreset.icon || 'star') === ic.name;
+                          return (
+                            <button
+                              key={ic.name}
+                              type="button"
+                              className={`v5-icon-pick-btn${active ? ` active s-${editingPreset.colorKey || 'custom'}` : ''}`}
+                              onClick={() =>
+                                onUpdatePreset(editingPreset.id, { icon: ic.name })
+                              }
+                              title={ic.label}
+                              aria-label={`เลือกไอคอน ${ic.label}`}
+                              aria-pressed={active}
+                            >
+                              <ShiftIcon name={ic.name} size={16} />
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="v5-custom-icon-row">
+                        <input
+                          type="text"
+                          className="input-sm v5-custom-emoji-input"
+                          placeholder="หรือพิมพ์ Emoji เอง เช่น 💉 🎀 🏥"
+                          maxLength={8}
+                          value={extractCustomEmoji(editingPreset.icon)}
+                          onChange={(e) => {
+                            const val = e.target.value.trim();
+                            onUpdatePreset(editingPreset.id, {
+                              icon: val ? `emoji:${val}` : 'star',
+                            });
+                          }}
+                        />
+                        <label className="btn btn-soft btn-sm v5-icon-upload-btn">
+                          <Upload size={13} />
+                          <span>อัปโหลดรูป</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="sr-file-input"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                handleCustomIconUpload(file, (dataUrl) =>
+                                  onUpdatePreset(editingPreset.id, { icon: dataUrl })
+                                );
+                                e.target.value = '';
+                              }
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="field">
+                      <label>สีป้ายเวร</label>
+                      <div className="v5-color-picker-row">
+                        {SHIFT_COLOR_OPTIONS.map((c) => {
+                          const active = (editingPreset.colorKey || 'custom') === c.key;
+                          return (
+                            <button
+                              key={c.key}
+                              type="button"
+                              className={`v5-color-dot-btn s-${c.key}${active ? ' active' : ''}`}
+                              onClick={() =>
+                                onUpdatePreset(editingPreset.id, { colorKey: c.key })
+                              }
+                            >
+                              {c.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="field">
+                      <label>ประเภทการนับเวลา</label>
+                      <div className="v5-mode-segmented" role="group" aria-label="ประเภทการนับเวลา">
+                        <button
+                          type="button"
+                          className={`v5-mode-btn${editingPreset.hasTime ? ' active' : ''}`}
+                          onClick={() =>
+                            onUpdatePreset(editingPreset.id, { hasTime: true })
+                          }
+                        >
+                          มีเวลา (นับชั่วโมง)
+                        </button>
+                        <button
+                          type="button"
+                          className={`v5-mode-btn${!editingPreset.hasTime ? ' active' : ''}`}
+                          onClick={() =>
+                            onUpdatePreset(editingPreset.id, { hasTime: false })
+                          }
+                        >
+                          เต็มวัน (ไม่นับชั่วโมง)
+                        </button>
+                      </div>
+                    </div>
+
+                    {editingPreset.hasTime && (
+                      <>
+                        <div className="field">
+                          <label>เวลาเริ่ม – เลิกเวร ({fmtH(calcShiftHours(editingPreset))} ชม.)</label>
+                          <div className="preset-times-wrap">
+                            <span className="preset-time-lbl">ตั้งแต่</span>
+                            <TimePicker
+                              value={editingPreset.start || '08:00'}
+                              onChange={(v) => onUpdatePresetTime(editingPreset.id, 'start', v)}
+                              ariaLabel={`เวลาเริ่มเวร ${editingPreset.label}`}
+                            />
+                            <span className="preset-time-sep" aria-hidden="true">–</span>
+                            <span className="preset-time-lbl">ถึง</span>
+                            <TimePicker
+                              value={editingPreset.end || '16:00'}
+                              onChange={(v) => onUpdatePresetTime(editingPreset.id, 'end', v)}
+                              ariaLabel={`เวลาเลิกเวร ${editingPreset.label}`}
+                            />
+                          </div>
+                        </div>
+
+                        {(() => {
+                          const rv = getPresetRateVal(editingPreset);
+                          return (
+                            <div className="field">
+                              <label htmlFor="editShiftRateInput">อัตราค่าเวร</label>
+                              <div className="input-group">
+                                <span className="input-adorn input-currency">฿</span>
+                                <input
+                                  id="editShiftRateInput"
+                                  type="number"
+                                  min={0}
+                                  step={10}
+                                  className="input-group-control input-num"
+                                  value={rv.amount}
+                                  onChange={(e) =>
+                                    updatePresetRate(editingPreset, Number(e.target.value) || 0, rv.unit)
+                                  }
+                                />
+                                {rv.canToggleUnit ? (
+                                  <button
+                                    type="button"
+                                    className="unit-toggle-pill"
+                                    onClick={() =>
+                                      updatePresetRate(
+                                        editingPreset,
+                                        rv.amount,
+                                        rv.unit === 'hour' ? 'shift' : 'hour'
+                                      )
+                                    }
+                                  >
+                                    {rv.unit === 'hour' ? '/ชม.' : '/เวร'}
+                                  </button>
+                                ) : (
+                                  <span className="input-adorn input-unit">/เวร</span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </>
+                    )}
+                  </div>
+                  <div className={`modal-footer${presets.length > 1 ? ' img-adjust-footer' : ''}`}>
+                    {presets.length > 1 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-danger-soft"
+                        onClick={() => {
+                          const idToDelete = editingPreset.id;
+                          setEditingPresetId(null);
+                          onDeletePreset(idToDelete);
+                        }}
+                      >
+                        <Trash2 size={14} />
+                        <span>ลบเวรนี้</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={presets.length <= 1 ? { width: '100%', justifyContent: 'center' } : undefined}
+                      onClick={() => setEditingPresetId(null)}
+                    >
+                      เสร็จสิ้น
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
+
+      {/* Portal Sheet 2: Add Custom Shift Preset */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {addShiftOpen && (
+              <motion.div
+                key="settings-add-preset-backdrop"
+                className="modal-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-label="เพิ่มประเภทเวรใหม่"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1, transition: { duration: 0.16, ease: 'easeOut' } }}
+                exit={{ opacity: 0, transition: { duration: 0.16, ease: 'easeIn' } }}
+                onMouseDown={(e) => {
+                  if (e.target === e.currentTarget) setAddShiftOpen(false);
+                }}
+              >
+                <motion.div
+                  className="modal-sheet glass-modal v5-edit-sheet"
+                  initial={isMobileSheet ? { y: '100%' } : { opacity: 0, scale: 0.95, y: 12 }}
+                  animate={
+                    isMobileSheet
+                      ? { y: 0, transition: { type: 'spring', stiffness: 420, damping: 36, mass: 0.85 } }
+                      : { opacity: 1, scale: 1, y: 0, transition: { type: 'spring', stiffness: 440, damping: 34, mass: 0.8 } }
+                  }
+                  exit={
+                    isMobileSheet
+                      ? { y: '100%', transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } }
+                      : { opacity: 0, scale: 0.96, y: 8, transition: { duration: 0.16, ease: [0.32, 0.72, 0, 1] } }
+                  }
+                >
+                  <div className="modal-grab-handle" aria-hidden="true" />
+                  <div className="modal-head">
+                    <div className="v5-hub-left">
+                      <span className={`v5-shift-dot s-${newColorKey}`}>
+                        <ShiftIcon name={newIcon} size={15} />
+                      </span>
+                      <div>
+                        <h3>เพิ่มประเภทเวรใหม่</h3>
+                        <p className="modal-sub">เช่น เวรครึ่งวัน, ควงบ่าย, On-call หรืออบรม</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      onClick={() => setAddShiftOpen(false)}
+                      aria-label="ปิดหน้าต่าง"
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+                  <form onSubmit={handleAddCustomPreset}>
+                    <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div className="add-shift-names">
+                        <input
+                          type="text"
+                          className="input-sm add-shift-label"
+                          placeholder="ชื่อเวร (เช่น ควงบ่าย, อบรม)"
+                          value={newLabel}
+                          onChange={(e) => setNewLabel(e.target.value)}
+                          required
+                        />
+                        <input
+                          type="text"
+                          className="input-sm add-shift-short"
+                          placeholder="ย่อ"
+                          maxLength={4}
+                          value={newShort}
+                          onChange={(e) => setNewShort(e.target.value)}
+                        />
+                      </div>
+                      <div className="field">
+                        <label>ไอคอนเวร</label>
+                        <div className="v5-icon-picker-grid">
+                          {SHIFT_ICON_OPTIONS.map((ic) => {
+                            const active = newIcon === ic.name;
+                            return (
+                              <button
+                                key={ic.name}
+                                type="button"
+                                className={`v5-icon-pick-btn${active ? ` active s-${newColorKey}` : ''}`}
+                                onClick={() => setNewIcon(ic.name)}
+                                title={ic.label}
+                                aria-label={`เลือกไอคอน ${ic.label}`}
+                                aria-pressed={active}
+                              >
+                                <ShiftIcon name={ic.name} size={16} />
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="v5-custom-icon-row">
+                          <input
+                            type="text"
+                            className="input-sm v5-custom-emoji-input"
+                            placeholder="หรือพิมพ์ Emoji เอง เช่น 💉 🎀 🏥"
+                            maxLength={8}
+                            value={extractCustomEmoji(newIcon)}
+                            onChange={(e) => {
+                              const val = e.target.value.trim();
+                              setNewIcon(val ? `emoji:${val}` : 'star');
+                            }}
+                          />
+                          <label className="btn btn-soft btn-sm v5-icon-upload-btn">
+                            <Upload size={13} />
+                            <span>อัปโหลดรูป</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="sr-file-input"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  handleCustomIconUpload(file, (dataUrl) => setNewIcon(dataUrl));
+                                  e.target.value = '';
+                                }
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                      <div className="v5-color-picker-row">
+                        {SHIFT_COLOR_OPTIONS.map((c) => (
+                          <button
+                            key={c.key}
+                            type="button"
+                            className={`v5-color-dot-btn s-${c.key}${newColorKey === c.key ? ' active' : ''}`}
+                            onClick={() => setNewColorKey(c.key)}
+                          >
+                            {c.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="v5-mode-segmented" role="group" aria-label="ประเภทการนับเวลา">
+                        <button
+                          type="button"
+                          className={`v5-mode-btn${newHasTime ? ' active' : ''}`}
+                          onClick={() => setNewHasTime(true)}
+                        >
+                          มีเวลา (นับชั่วโมง)
+                        </button>
+                        <button
+                          type="button"
+                          className={`v5-mode-btn${!newHasTime ? ' active' : ''}`}
+                          onClick={() => setNewHasTime(false)}
+                        >
+                          เต็มวัน (ไม่นับชั่วโมง)
+                        </button>
+                      </div>
+                      {newHasTime && (
+                        <>
+                          <div className="add-shift-times">
+                            <TimePicker
+                              value={newStart}
+                              onChange={setNewStart}
+                              ariaLabel="เวลาเริ่มเวรใหม่"
+                            />
+                            <span className="preset-time-sep" aria-hidden="true">–</span>
+                            <TimePicker
+                              value={newEnd}
+                              onChange={setNewEnd}
+                              ariaLabel="เวลาเลิกเวรใหม่"
+                            />
+                          </div>
+                          <div className="input-group">
+                            <span className="input-adorn input-currency">฿</span>
+                            <input
+                              type="number"
+                              min={0}
+                              step={10}
+                              className="input-group-control input-num"
+                              placeholder="ค่าเวร (ถ้ามี)"
+                              value={newRate}
+                              onChange={(e) => setNewRate(e.target.value)}
+                            />
+                            <button
+                              type="button"
+                              className="unit-toggle-pill"
+                              onClick={() => setNewRateUnit((u) => (u === 'shift' ? 'hour' : 'shift'))}
+                            >
+                              {newRateUnit === 'hour' ? '/ชม.' : '/เวร'}
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    <div className="modal-footer img-adjust-footer">
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => setAddShiftOpen(false)}
+                      >
+                        ยกเลิก
+                      </button>
+                      <button type="submit" className="btn btn-primary">
+                        <Plus size={14} />
+                        <span>เพิ่มเวร</span>
+                      </button>
+                    </div>
+                  </form>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
+
+      {/* Portal Sheet 3: Edit Salary / Add Monthly Extra Allowance or Deduction */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {salarySheetOpen && (
+              <motion.div
+                key="settings-salary-sheet-backdrop"
+                className="modal-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-label="แก้ไขเงินเดือนหรือเพิ่มรายการรายเดือน"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1, transition: { duration: 0.16, ease: 'easeOut' } }}
+                exit={{ opacity: 0, transition: { duration: 0.16, ease: 'easeIn' } }}
+                onMouseDown={(e) => {
+                  if (e.target === e.currentTarget) setSalarySheetOpen(null);
+                }}
+              >
+                <motion.div
+                  className="modal-sheet glass-modal v5-edit-sheet"
+                  initial={isMobileSheet ? { y: '100%' } : { opacity: 0, scale: 0.95, y: 12 }}
+                  animate={
+                    isMobileSheet
+                      ? { y: 0, transition: { type: 'spring', stiffness: 420, damping: 36, mass: 0.85 } }
+                      : { opacity: 1, scale: 1, y: 0, transition: { type: 'spring', stiffness: 440, damping: 34, mass: 0.8 } }
+                  }
+                  exit={
+                    isMobileSheet
+                      ? { y: '100%', transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } }
+                      : { opacity: 0, scale: 0.96, y: 8, transition: { duration: 0.16, ease: [0.32, 0.72, 0, 1] } }
+                  }
+                >
+                  <div className="modal-grab-handle" aria-hidden="true" />
+                  <div className="modal-head">
+                    <div>
+                      <h3>
+                        {salarySheetOpen === 'base'
+                          ? 'แก้ไขเงินเดือนฐาน'
+                          : salarySheetOpen === 'fixed'
+                            ? 'แก้ไขค่าประจำตำแหน่ง / พ.ต.ส.'
+                            : 'เพิ่มรายรับ / รายการหักรายเดือน'}
+                      </h3>
+                      <p className="modal-sub">อัปเดตสลิปรายเดือนและสถิติทั้งปีอัตโนมัติ</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      onClick={() => setSalarySheetOpen(null)}
+                      aria-label="ปิดหน้าต่าง"
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+
+                  {salarySheetOpen === 'base' || salarySheetOpen === 'fixed' ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const val = Math.max(0, Number(salaryDraft) || 0);
+                        onRatesChange({
+                          ...rates,
+                          [salarySheetOpen === 'base' ? 'baseSalary' : 'fixedAllowance']: val,
+                        });
+                        setSalarySheetOpen(null);
+                      }}
+                    >
+                      <div className="modal-body">
+                        <div className="input-group">
+                          <span className="input-adorn input-currency">฿</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step={500}
+                            autoFocus
+                            className="input-group-control input-num"
+                            value={salaryDraft}
+                            onChange={(e) => setSalaryDraft(e.target.value)}
+                            placeholder="0"
+                          />
+                          <span className="input-adorn input-unit">/เดือน</span>
+                        </div>
+                      </div>
+                      <div className="modal-footer img-adjust-footer">
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => setSalarySheetOpen(null)}
+                        >
+                          ยกเลิก
+                        </button>
+                        <button type="submit" className="btn btn-primary">
+                          บันทึก
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleSubmitExtraForm}>
+                      <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <div className="extra-quick-chips">
+                          {EXTRA_QUICK_PRESETS.map((qp) => (
+                            <button
+                              key={qp.label}
+                              type="button"
+                              className={`extra-quick-chip ${qp.kind}`}
+                              onClick={() => {
+                                handleAddExtraItem(qp.label, qp.amount, qp.kind);
+                                setSalarySheetOpen(null);
+                              }}
+                            >
+                              <span>{qp.kind === 'deduction' ? '−' : '+'}</span>
+                              <span>{qp.label}</span>
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="extra-kind-switch" role="group" aria-label="ประเภทรายการ">
+                          <button
+                            type="button"
+                            className={`extra-kind-btn income${extraKind === 'income' ? ' active' : ''}`}
+                            onClick={() => setExtraKind('income')}
+                          >
+                            + รายรับ
+                          </button>
+                          <button
+                            type="button"
+                            className={`extra-kind-btn deduction${extraKind === 'deduction' ? ' active' : ''}`}
+                            onClick={() => setExtraKind('deduction')}
+                          >
+                            − รายหัก
+                          </button>
+                        </div>
+
+                        <input
+                          type="text"
+                          className="input-sm"
+                          placeholder="ชื่อรายการ เช่น ค่าหอพิเศษ, ประกันสังคม..."
+                          value={extraLabel}
+                          onChange={(e) => setExtraLabel(e.target.value)}
+                          required
+                        />
+
+                        <div className="input-group">
+                          <span className="input-adorn input-currency">฿</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step={50}
+                            className="input-group-control input-num"
+                            placeholder="จำนวนเงิน"
+                            value={extraAmount}
+                            onChange={(e) => setExtraAmount(e.target.value)}
+                            required
+                          />
+                          <span className="input-adorn input-unit">/เดือน</span>
+                        </div>
+                      </div>
+                      <div className="modal-footer img-adjust-footer">
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => setSalarySheetOpen(null)}
+                        >
+                          ยกเลิก
+                        </button>
+                        <button type="submit" className="btn btn-primary">
+                          <Plus size={14} />
+                          <span>เพิ่มรายการ</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </section>
   );
 };

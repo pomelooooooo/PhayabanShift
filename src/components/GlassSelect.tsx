@@ -167,11 +167,11 @@ export const GlassSelect: React.FC<GlassSelectProps> = ({
             {open &&
               (isMobile ? (
                 <motion.div
+                  key="gs-mobile-backdrop"
                   className="gs-backdrop"
                   initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.16 }}
+                  animate={{ opacity: 1, transition: { duration: 0.16, ease: 'easeOut' } }}
+                  exit={{ opacity: 0, transition: { duration: 0.16, ease: 'easeIn' } }}
                   onMouseDown={(e) => {
                     if (e.target === e.currentTarget) setOpen(false);
                   }}
@@ -180,9 +180,8 @@ export const GlassSelect: React.FC<GlassSelectProps> = ({
                     ref={popoverRef}
                     className="gs-sheet glass-modal"
                     initial={{ y: '100%' }}
-                    animate={{ y: 0 }}
-                    exit={{ y: '100%' }}
-                    transition={{ type: 'spring', stiffness: 400, damping: 34 }}
+                    animate={{ y: 0, transition: { type: 'spring', stiffness: 420, damping: 36, mass: 0.85 } }}
+                    exit={{ y: '100%', transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } }}
                     drag="y"
                     dragControls={dragControls}
                     dragListener={false}
@@ -206,6 +205,7 @@ export const GlassSelect: React.FC<GlassSelectProps> = ({
                 </motion.div>
               ) : (
                 <motion.div
+                  key="gs-desktop-popover"
                   ref={popoverRef}
                   className="gs-popover glass-modal"
                   style={{
@@ -215,9 +215,18 @@ export const GlassSelect: React.FC<GlassSelectProps> = ({
                     transform: pos.placeAbove ? 'translateY(-100%)' : undefined,
                   }}
                   initial={{ opacity: 0, scale: 0.96, y: pos.placeAbove ? 6 : -6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96, y: pos.placeAbove ? 4 : -4 }}
-                  transition={{ type: 'spring', stiffness: 440, damping: 32 }}
+                  animate={{
+                    opacity: 1,
+                    scale: 1,
+                    y: 0,
+                    transition: { type: 'spring', stiffness: 460, damping: 34, mass: 0.75 },
+                  }}
+                  exit={{
+                    opacity: 0,
+                    scale: 0.96,
+                    y: pos.placeAbove ? 4 : -4,
+                    transition: { duration: 0.14, ease: [0.32, 0.72, 0, 1] },
+                  }}
                 >
                   {renderOptions()}
                 </motion.div>

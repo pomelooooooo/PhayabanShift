@@ -1,7 +1,9 @@
 import type {
   AnnualMonthRow,
   AnnualStats,
+  DailyExtraItem,
   DayRecord,
+  FatigueWarningItem,
   MonthStats,
   ParsedIcsItem,
   PayRates,
@@ -92,14 +94,52 @@ export function fmtMoney(n: number): string {
 export function getDayRecord(schedule: ScheduleMap, ds: string): DayRecord {
   const raw = schedule[ds];
   if (!raw || typeof raw !== 'object') {
-    return { shifts: [], note: '', checklist: [], reminder: 'default' };
+    return { shifts: [], note: '', checklist: [], reminder: 'default', dailyExtras: [] };
   }
+  const dailyExtras: DailyExtraItem[] = Array.isArray(raw.dailyExtras)
+    ? raw.dailyExtras
+        .filter((x) => x && typeof x === 'object' && String(x.label || '').trim())
+        .map((x, i) => ({
+          id: typeof x.id === 'string' && x.id ? x.id : `dex_${i}`,
+          label: String(x.label || '').trim(),
+          amount: Math.max(0, Number(x.amount) || 0),
+        }))
+    : [];
   return {
     shifts: Array.isArray(raw.shifts) ? raw.shifts : [],
     note: typeof raw.note === 'string' ? raw.note : '',
     checklist: Array.isArray(raw.checklist) ? raw.checklist : [],
     reminder: raw.reminder !== undefined ? raw.reminder : 'default',
+    dailyExtras,
   };
+}
+
+export function calcDayDailyExtra(rec: Pick<DayRecord, 'dailyExtras'> | null | undefined): number {
+  if (!rec || !Array.isArray(rec.dailyExtras)) return 0;
+  return rec.dailyExtras.reduce((sum, item) => sum + Math.max(0, Number(item?.amount) || 0), 0);
+}
+
+export function calcDayEarnings(rec: DayRecord, rates: PayRates): number {
+  const customRates = rates.customShifts || {};
+  let total = calcDayDailyExtra(rec);
+  for (const s of rec.shifts || []) {
+    if (!s) continue;
+    const sh = calcShiftHours(s);
+    if (s.type === 'morning') total += Number(rates.morning) || 0;
+    else if (s.type === 'afternoon') total += Number(rates.afternoon) || 0;
+    else if (s.type === 'night') total += Number(rates.night) || 0;
+    else if (s.type === 'ot') {
+      const otRate = Number(rates.ot) || 0;
+      total += rates.otUnit === 'shift' ? otRate : sh * otRate;
+    } else if (s.type !== 'off' && s.type !== 'leave') {
+      const cr = customRates[s.type];
+      if (cr && (Number(cr.amount) || 0) > 0) {
+        const amt = Number(cr.amount) || 0;
+        total += cr.unit === 'hour' ? sh * amt : amt;
+      }
+    }
+  }
+  return Math.round(total);
 }
 
 export function makeShiftFromPreset(
@@ -134,11 +174,15 @@ export function computeMonthStats(
   let ot = 0;
   let otOnlyCount = 0;
   let off = 0;
+  let offOnly = 0;
+  let leave = 0;
   let hrs = 0;
   let otHrs = 0;
   let payCustomShifts = 0;
+  let payDailyExtra = 0;
   const warnDates = new Set<string>();
   const warnMsgs: string[] = [];
+  const warnItems: FatigueWarningItem[] = [];
   const customRates = rates.customShifts || {};
 
   for (let d = 1; d <= dim; d++) {
@@ -146,6 +190,7 @@ export function computeMonthStats(
     const rec = getDayRecord(schedule, ds);
     const dh = calcDayHours(rec);
     hrs += dh;
+    payDailyExtra += calcDayDailyExtra(rec);
     const types = new Set<string>();
 
     rec.shifts.forEach((s) => {
@@ -154,8 +199,13 @@ export function computeMonthStats(
       if (s.type === 'morning') m++;
       else if (s.type === 'afternoon') a++;
       else if (s.type === 'night') n++;
-      else if (s.type === 'off' || s.type === 'leave') off++;
-      else if (s.type === 'ot') {
+      else if (s.type === 'off') {
+        off++;
+        offOnly++;
+      } else if (s.type === 'leave') {
+        off++;
+        leave++;
+      } else if (s.type === 'ot') {
         ot++;
         otOnlyCount++;
         otHrs += sh;
@@ -171,7 +221,9 @@ export function computeMonthStats(
 
     if (dh > 16) {
       warnDates.add(ds);
+      const msg = `${d} ${THAI_MONTHS_SHORT[month]} ทำงาน ${fmtH(dh)} ชม. (> 16 ชม./วัน)`;
       warnMsgs.push(`วันที่ ${d} ทำงาน ${fmtH(dh)} ชม.`);
+      warnItems.push({ dateStr: ds, day: d, text: msg });
     }
 
     if (d < dim) {
@@ -179,7 +231,9 @@ export function computeMonthStats(
       const nt = new Set(getDayRecord(schedule, ns).shifts.map((s) => s.type));
       if (types.has('afternoon') && nt.has('morning')) {
         warnDates.add(ns);
+        const msg = `${d + 1} ${THAI_MONTHS_SHORT[month]} บ่ายต่อเช้า พัก < 8 ชม.`;
         warnMsgs.push(`บ่ายวันที่ ${d} ต่อเช้าวันที่ ${d + 1} (พัก < 8 ชม.)`);
+        warnItems.push({ dateStr: ns, day: d + 1, text: msg });
       }
     }
   }
@@ -209,6 +263,8 @@ export function computeMonthStats(
     n,
     ot,
     off,
+    offOnly,
+    leave,
     hrs: Math.round(hrs * 10) / 10,
     otHrs: Math.round(otHrs * 10) / 10,
     payBase,
@@ -216,11 +272,19 @@ export function computeMonthStats(
     payCustomShifts: Math.round(payCustomShifts),
     payShift,
     payOT: Math.round(payOT),
+    payDailyExtra: Math.round(payDailyExtra),
     payExtraIncome,
     payDeduction,
-    payTotal: payBase + payShift + Math.round(payOT) + payExtraIncome - payDeduction,
+    payTotal:
+      payBase +
+      payShift +
+      Math.round(payOT) +
+      Math.round(payDailyExtra) +
+      payExtraIncome -
+      payDeduction,
     warnDates,
     warnMsgs,
+    warnItems,
   };
 }
 
@@ -265,6 +329,7 @@ export function computeAnnualStats(
   let totalPayBase = 0;
   let totalPayShift = 0;
   let totalPayOT = 0;
+  let totalPayDailyExtra = 0;
   let totalPayExtraIncome = 0;
   let totalPayDeduction = 0;
   let totalWarns = 0;
@@ -282,11 +347,14 @@ export function computeAnnualStats(
     let hrs = 0;
     let otHrs = 0;
     let payCustom = 0;
+    let payDailyExtra = 0;
     let warns = 0;
 
     for (let d = 1; d <= dim; d++) {
       const ds = toDateStr(year, m, d);
-      const shifts = getDayRecord(schedule, ds).shifts;
+      const dayRec = getDayRecord(schedule, ds);
+      payDailyExtra += calcDayDailyExtra(dayRec);
+      const shifts = dayRec.shifts;
       if (!shifts.length) continue;
 
       let dh = 0;
@@ -341,9 +409,9 @@ export function computeAnnualStats(
     const payOT = Math.round(
       safeRates.otUnit === 'shift' ? otOnlyCount * safeRates.ot : otHrs * safeRates.ot
     );
-    const payTotal = payShift + payOT;
+    const payTotal = payShift + payOT + Math.round(payDailyExtra);
     const workShifts = morning + afternoon + night + ot;
-    const hasActivity = workShifts > 0 || offLeave > 0 || hrs > 0;
+    const hasActivity = workShifts > 0 || offLeave > 0 || hrs > 0 || payDailyExtra > 0;
     const isElapsed = year < nowYear || (year === nowYear && m <= nowMonth);
     const includeBase = (monthlyBaseFixed > 0 || monthlyExtraIncome > 0 || monthlyDeduction > 0) && (hasActivity || isElapsed);
     const payBase = includeBase ? monthlyBaseFixed : 0;
@@ -369,6 +437,7 @@ export function computeAnnualStats(
       payBase,
       payShift,
       payOT,
+      payDailyExtra: Math.round(payDailyExtra),
       payExtraIncome,
       payDeduction,
       payTotal,
@@ -386,13 +455,14 @@ export function computeAnnualStats(
     totalPayBase += payBase;
     totalPayShift += payShift;
     totalPayOT += payOT;
+    totalPayDailyExtra += Math.round(payDailyExtra);
     totalPayExtraIncome += payExtraIncome;
     totalPayDeduction += payDeduction;
     totalWarns += warns;
   }
 
   totalHrs = Math.round(totalHrs * 10) / 10;
-  const totalPay = totalPayShift + totalPayOT;
+  const totalPay = totalPayShift + totalPayOT + totalPayDailyExtra;
   const totalGrandPay = totalPayBase + totalPay + totalPayExtraIncome - totalPayDeduction;
   const totalWorkShifts = totalMorning + totalAfternoon + totalNight + totalOT;
 
@@ -421,6 +491,7 @@ export function computeAnnualStats(
     totalPayBase,
     totalPayShift,
     totalPayOT,
+    totalPayDailyExtra,
     totalPayExtraIncome,
     totalPayDeduction,
     totalPay,

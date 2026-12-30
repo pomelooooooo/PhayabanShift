@@ -275,24 +275,31 @@ export const ImageAdjustModal: React.FC<ImageAdjustModalProps> = ({
     <AnimatePresence>
       {isOpen && (
         <motion.div
+          key="img-adjust-backdrop"
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label={title || (isAvatar ? 'ปรับขนาดรูปโปรไฟล์' : 'ปรับขนาดรูปพื้นหลัง')}
           initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
+          animate={{ opacity: 1, transition: { duration: 0.16, ease: 'easeOut' } }}
+          exit={{ opacity: 0, transition: { duration: 0.16, ease: 'easeIn' } }}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
         >
           <motion.div
             className="modal-sheet glass-modal img-adjust-modal"
-            initial={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.94, y: 14 }}
-            animate={isMobile ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
-            exit={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 10 }}
-            transition={{ type: 'spring', stiffness: 390, damping: 32 }}
+            initial={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.95, y: 12 }}
+            animate={
+              isMobile
+                ? { y: 0, transition: { type: 'spring', stiffness: 420, damping: 36, mass: 0.85 } }
+                : { opacity: 1, scale: 1, y: 0, transition: { type: 'spring', stiffness: 440, damping: 34, mass: 0.8 } }
+            }
+            exit={
+              isMobile
+                ? { y: '100%', transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } }
+                : { opacity: 0, scale: 0.96, y: 8, transition: { duration: 0.16, ease: [0.32, 0.72, 0, 1] } }
+            }
             drag={isMobile ? 'y' : false}
             dragControls={dragControls}
             dragListener={false}

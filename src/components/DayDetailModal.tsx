@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Coins,
   MapPin,
   Plus,
   Settings,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import type {
   ChecklistItem,
+  DailyExtraItem,
   DayRecord,
   DayReminderValue,
   ShiftItem,
@@ -26,6 +28,7 @@ import {
   calcDayHours,
   calcShiftHours,
   fmtH,
+  fmtMoney,
   makeShiftFromPreset,
   openGoogleCalendarForDay,
   parseDate,
@@ -61,6 +64,18 @@ const REMINDER_OPTIONS: Array<{ value: string; label: string }> = [
   { value: '120', label: 'เตือนล่วงหน้า 2 ชั่วโมง' },
 ];
 
+const QUICK_TIME_RANGES: Array<{ label: string; start: string; end: string }> = [
+  { label: '08:00–16:00', start: '08:00', end: '16:00' },
+  { label: '16:00–00:00', start: '16:00', end: '00:00' },
+  { label: '00:00–08:00', start: '00:00', end: '08:00' },
+];
+
+const DAILY_EXTRA_PRESETS: Array<{ label: string; amount: number }> = [
+  { label: 'ขึ้นเวรแทน', amount: 500 },
+  { label: 'รับจ๊อบนอก', amount: 800 },
+  { label: 'ค่าเดินทาง', amount: 200 },
+];
+
 export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   isOpen,
   dateStr,
@@ -79,9 +94,20 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   const [note, setNote] = useState('');
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [reminder, setReminder] = useState<DayReminderValue>('default');
+  const [dailyExtras, setDailyExtras] = useState<DailyExtraItem[]>([]);
+  const [newExtraLabel, setNewExtraLabel] = useState('');
+  const [newExtraAmt, setNewExtraAmt] = useState('');
   const [newTaskText, setNewTaskText] = useState('');
   const dragControls = useDragControls();
-  const isMobileSheet = typeof window !== 'undefined' && window.innerWidth <= 768;
+  const [isMobileSheet, setIsMobileSheet] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 768 : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsMobileSheet(window.innerWidth <= 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     if (!isOpen || !dateStr) return;
@@ -89,6 +115,9 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
     setNote(record.note || '');
     setChecklist(record.checklist.map((c) => ({ ...c })));
     setReminder(record.reminder !== undefined ? record.reminder : 'default');
+    setDailyExtras((record.dailyExtras || []).map((x) => ({ ...x })));
+    setNewExtraLabel('');
+    setNewExtraAmt('');
     setNewTaskText('');
   }, [isOpen, dateStr, record]);
 
@@ -117,6 +146,10 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
 
   const totalHours = useMemo(() => calcDayHours({ shifts }), [shifts]);
   const checkDone = useMemo(() => checklist.filter((c) => c.done).length, [checklist]);
+  const dailyExtraSum = useMemo(
+    () => dailyExtras.reduce((sum, x) => sum + (Number(x.amount) || 0), 0),
+    [dailyExtras]
+  );
 
   const shiftDateBy = (delta: number) => {
     if (!dateInfo) return;
@@ -125,53 +158,71 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
     onNavigateDay(toDateStr(next.getFullYear(), next.getMonth(), next.getDate()));
   };
 
-  const handleQuickAddShift = (presetId: string) => {
+  const handleTogglePresetShift = (presetId: string) => {
     const nextShift = makeShiftFromPreset(presets, presetId, defaultWard);
     setShifts((prev) => {
-      if (presetId === 'off' || presetId === 'leave') {
+      const existingIdx = prev.findIndex((s) => s.type === presetId);
+      if (existingIdx >= 0) {
+        return prev.filter((_, i) => i !== existingIdx);
+      }
+      if (!nextShift.hasTime) {
         return [nextShift];
       }
-      const filtered = prev.filter((s) => s.type !== 'off' && s.type !== 'leave');
-      return [...filtered, nextShift];
+      const cleaned = prev.filter((s) => s.hasTime !== false && s.type !== 'off' && s.type !== 'leave');
+      return [...cleaned, nextShift];
     });
   };
 
   const handleUpdateShift = (idx: number, patch: Partial<ShiftItem>) => {
-    setShifts((prev) => prev.map((item, i) => (i === idx ? { ...item, ...patch } : item)));
+    setShifts((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
   };
 
   const handleRemoveShift = (idx: number) => {
     setShifts((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  const handleAddDailyExtra = (label: string, amount: number) => {
+    const clean = label.trim();
+    const num = Math.max(0, Math.round(amount));
+    if (!clean || num <= 0) return;
+    setDailyExtras((prev) => [
+      ...prev,
+      {
+        id: `dex_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        label: clean,
+        amount: num,
+      },
+    ]);
+  };
+
+  const handleCustomDailyExtraSubmit = () => {
+    const amt = Number(newExtraAmt) || 0;
+    if (!newExtraLabel.trim() || amt <= 0) return;
+    handleAddDailyExtra(newExtraLabel, amt);
+    setNewExtraLabel('');
+    setNewExtraAmt('');
+  };
+
+  const handleRemoveDailyExtra = (id: string) => {
+    setDailyExtras((prev) => prev.filter((x) => x.id !== id));
+  };
+
   const handleAddChecklist = () => {
-    const trimmed = newTaskText.trim();
-    if (!trimmed) return;
-    const item: ChecklistItem = {
-      id: `chk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      text: trimmed,
-      done: false,
-    };
-    setChecklist((prev) => [...prev, item]);
+    const text = newTaskText.trim();
+    if (!text) return;
+    setChecklist((prev) => [
+      ...prev,
+      { id: `chk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text, done: false },
+    ]);
     setNewTaskText('');
   };
 
   const handleToggleChecklist = (id: string) => {
-    setChecklist((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, done: !c.done } : c))
-    );
+    setChecklist((prev) => prev.map((c) => (c.id === id ? { ...c, done: !c.done } : c)));
   };
 
-  const handleDeleteChecklist = (id: string) => {
+  const handleRemoveChecklist = (id: string) => {
     setChecklist((prev) => prev.filter((c) => c.id !== id));
-  };
-
-  const handleReminderChange = (val: string) => {
-    if (val === 'default') {
-      setReminder('default');
-    } else {
-      setReminder(Number(val) || 0);
-    }
   };
 
   const handleSave = () => {
@@ -181,378 +232,492 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
       note: note.trim(),
       checklist,
       reminder,
+      dailyExtras,
     });
     onClose();
   };
 
   const handleClear = () => {
     if (!dateStr) return;
-    setShifts([]);
-    setNote('');
-    setChecklist([]);
-    setReminder('default');
     onClearDay(dateStr);
+    onClose();
   };
 
   const handleGoogleCal = () => {
     if (!dateStr) return;
-    const res = openGoogleCalendarForDay(dateStr, { shifts, note }, defaultWard);
-    if (!res.ok && res.error) {
-      onToast?.(res.error);
+    const res = openGoogleCalendarForDay(
+      dateStr,
+      { shifts, note },
+      defaultWard
+    );
+    if (!res.ok) {
+      onToast?.(res.error || 'กรุณาเพิ่มเวรในวันนี้ก่อนส่งไป Google Calendar');
     } else {
-      onToast?.('เปิดหน้าเพิ่มกิจกรรม Google Calendar แล้ว');
+      onToast?.('เปิด Google Calendar สำหรับวันนี้แล้ว');
     }
   };
 
-  const defaultOffsetText =
-    defaultAlarmOffset > 0 ? `ล่วงหน้า ${defaultAlarmOffset} นาที` : 'ปิดอยู่';
+  const defaultAlarmLabel =
+    defaultAlarmOffset > 0
+      ? `ใช้ค่าเริ่มต้นของแอป (ล่วงหน้า ${defaultAlarmOffset} นาที)`
+      : 'ใช้ค่าเริ่มต้นของแอป (ปิดแจ้งเตือน)';
+
+  const selectedTypes = useMemo(() => new Set(shifts.map((s) => s.type)), [shifts]);
 
   return (
     <AnimatePresence>
       {isOpen && dateStr && dateInfo && (
         <motion.div
+          key="day-detail-backdrop"
           className="modal-backdrop"
-          role="presentation"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`รายละเอียดวัน ${dateInfo.dowLabel} ที่ ${dateInfo.day} ${dateInfo.monthLabel} ${dateInfo.beYear}`}
           initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
+          animate={{ opacity: 1, transition: { duration: 0.16, ease: 'easeOut' } }}
+          exit={{ opacity: 0, transition: { duration: 0.16, ease: 'easeIn' } }}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
         >
           <motion.div
-            className="modal-sheet day-detail-modal glass-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="day-modal-title"
-            initial={isMobileSheet ? { y: '100%' } : { opacity: 0, scale: 0.94, y: 14 }}
-            animate={isMobileSheet ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
-            exit={isMobileSheet ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 10 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+            className="modal-sheet glass-modal day-detail-modal"
+            initial={isMobileSheet ? { y: '100%' } : { opacity: 0, scale: 0.95, y: 12 }}
+            animate={
+              isMobileSheet
+                ? { y: 0, transition: { type: 'spring', stiffness: 420, damping: 36, mass: 0.85 } }
+                : { opacity: 1, scale: 1, y: 0, transition: { type: 'spring', stiffness: 440, damping: 34, mass: 0.8 } }
+            }
+            exit={
+              isMobileSheet
+                ? { y: '100%', transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } }
+                : { opacity: 0, scale: 0.96, y: 8, transition: { duration: 0.16, ease: [0.32, 0.72, 0, 1] } }
+            }
             drag={isMobileSheet ? 'y' : false}
             dragControls={dragControls}
             dragListener={false}
             dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0.06, bottom: 0.48 }}
+            dragElastic={{ top: 0.05, bottom: 0.45 }}
             onDragEnd={(_, info) => {
-              if (info.offset.y > 90 || info.velocity.y > 420) {
+              if (isMobileSheet && (info.offset.y > 90 || info.velocity.y > 420)) {
                 onClose();
               }
             }}
           >
             <div
-              className="modal-grab-handle"
-              aria-hidden="true"
+              className="modal-sheet-handle-area"
               onPointerDown={(e) => {
                 if (isMobileSheet) dragControls.start(e);
               }}
-            />
-
-            <div
-              className="modal-header"
-              onPointerDown={(e) => {
-                if (isMobileSheet && (e.target as HTMLElement).closest('button') === null) {
-                  dragControls.start(e);
-                }
-              }}
             >
-          <div className="day-nav-header">
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={() => shiftDateBy(-1)}
-              aria-label="วันก่อนหน้า"
-              title="วันก่อนหน้า"
-            >
-              <ChevronLeft size={18} />
-            </button>
-
-            <div className="day-title-group">
-              <h3 id="day-modal-title" className="modal-title">
-                วัน{dateInfo.dowLabel} ที่ {dateInfo.day} {dateInfo.monthLabel} {dateInfo.beYear}
-              </h3>
-              <div className="day-title-sub">
-                <span className="day-hrs-pill">
-                  <Clock size={12} aria-hidden="true" />
-                  รวม {fmtH(totalHours)} ชม.
-                </span>
-              </div>
+              <div className="modal-grab-handle" aria-hidden="true" />
             </div>
 
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={() => shiftDateBy(1)}
-              aria-label="วันถัดไป"
-              title="วันถัดไป"
-            >
-              <ChevronRight size={18} />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            className="btn-icon modal-close-btn"
-            onClick={onClose}
-            aria-label="ปิดหน้าต่าง"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div key={dateStr} className="modal-body">
-          {/* Quick-add shift chips */}
-          <div className="modal-section">
-            <div className="modal-section-label">เพิ่มเวรด่วน</div>
-            <div className="quick-shift-chips">
-              {presets.map((p) => (
+            <div className="modal-head day-modal-head">
+              <span className="day-head-spacer" aria-hidden="true" />
+              <div className="day-nav-stepper">
                 <button
-                  key={p.id}
                   type="button"
-                  className={`quick-chip s-${p.colorKey || 'custom'}`}
-                  onClick={() => handleQuickAddShift(p.id)}
+                  className="btn-icon"
+                  onClick={() => shiftDateBy(-1)}
+                  aria-label="วันก่อนหน้า"
+                  title="วันก่อนหน้า"
                 >
-                  <Plus size={12} aria-hidden="true" />
-                  <ShiftIcon name={p.icon} size={13} />
-                  <span>{p.label}</span>
+                  <ChevronLeft size={18} />
                 </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Editable shifts list */}
-          <div className="modal-section">
-            <div className="modal-section-label">
-              <span>รายการเวรวันนี้ ({shifts.length})</span>
-            </div>
-
-            {shifts.length === 0 ? (
-              <div className="empty-shifts-box">
-                ยังไม่มีเวรในวันนี้ กดปุ่มเพิ่มเวรด่วนด้านบนได้เลย
+                <div
+                  className="day-head-title"
+                  onPointerDown={(e) => {
+                    if (isMobileSheet) dragControls.start(e);
+                  }}
+                >
+                  <h3>
+                    วัน{dateInfo.dowLabel} ที่ {dateInfo.day} {dateInfo.monthLabel} {dateInfo.beYear}
+                  </h3>
+                  <div className="day-head-meta">
+                    <span className="day-hrs-pill">
+                      <Clock size={12} aria-hidden="true" />
+                      <span>รวม {fmtH(totalHours)} ชม.</span>
+                    </span>
+                    {dailyExtraSum > 0 && (
+                      <span className="day-hrs-pill is-extra">
+                        +{fmtMoney(dailyExtraSum)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={() => shiftDateBy(1)}
+                  aria-label="วันถัดไป"
+                  title="วันถัดไป"
+                >
+                  <ChevronRight size={18} />
+                </button>
               </div>
-            ) : (
-              <div className="day-shifts-editor">
-                {shifts.map((s, idx) => {
-                  const sHrs = calcShiftHours(s);
-                  const hasTime = s.hasTime !== false && s.type !== 'off' && s.type !== 'leave';
-                  return (
-                    <div key={`${s.type}-${idx}`} className="shift-edit-card shift-row-enter">
-                      <div className="shift-edit-top">
-                        <span className={`shift-badge s-${s.colorKey || 'custom'}`}>
-                          <ShiftIcon name={s.icon} size={13} />
-                          <span>{s.label}</span>
-                        </span>
-                        {hasTime && sHrs > 0 && (
-                          <span className="shift-edit-hrs">{fmtH(sHrs)} ชม.</span>
-                        )}
-                        <button
-                          type="button"
-                          className="btn-icon btn-icon-sm btn-danger-soft"
-                          onClick={() => handleRemoveShift(idx)}
-                          aria-label={`ลบเวร ${s.label}`}
-                          title="ลบเวรนี้"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-
-                      {hasTime && (
-                        <div className="shift-edit-controls">
-                          <div className="shift-time-range">
-                            <span className="shift-time-lbl">ตั้งแต่</span>
-                            <TimePicker
-                              value={s.start || '08:00'}
-                              onChange={(val) => handleUpdateShift(idx, { start: val })}
-                              ariaLabel={`เวลาเริ่มเวร ${s.label}`}
-                            />
-                            <span className="shift-time-sep" aria-hidden="true">–</span>
-                            <span className="shift-time-lbl">ถึง</span>
-                            <TimePicker
-                              value={s.end || '16:00'}
-                              onChange={(val) => handleUpdateShift(idx, { end: val })}
-                              ariaLabel={`เวลาเลิกเวร ${s.label}`}
-                            />
-                          </div>
-
-                          <div className="shift-ward-row">
-                            <MapPin size={14} className="shift-ward-ico" aria-hidden="true" />
-                            <input
-                              type="text"
-                              className="input-field shift-ward-input"
-                              placeholder="หอผู้ป่วย / แผนก (เช่น ICU, ER)"
-                              value={s.ward || ''}
-                              onChange={(e) => handleUpdateShift(idx, { ward: e.target.value })}
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Personal Note */}
-          <div className="modal-section">
-            <label htmlFor="day-note-input" className="modal-section-label">
-              <StickyNote size={14} aria-hidden="true" />
-              <span>หมายเหตุประจำวัน</span>
-            </label>
-            <textarea
-              id="day-note-input"
-              className="input-field day-note-textarea"
-              rows={2}
-              placeholder="จดบันทึก เช่น แลกเวรกับพี่เมย์, ประชุมหอผู้ป่วย, เตรียมเอกสาร..."
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </div>
-
-          {/* Per-day reminder override */}
-          <div className="modal-section">
-            <label htmlFor="day-reminder-select" className="modal-section-label">
-              <Bell size={14} aria-hidden="true" />
-              <span>แจ้งเตือนเฉพาะวันนี้</span>
-            </label>
-            <GlassSelect
-              id="day-reminder-select"
-              value={String(reminder)}
-              onChange={handleReminderChange}
-              icon={<Bell size={14} />}
-              title="แจ้งเตือนเฉพาะวันนี้"
-              options={REMINDER_OPTIONS.map((opt) => ({
-                value: opt.value,
-                label:
-                  opt.value === 'default'
-                    ? `${opt.label} (${defaultOffsetText})`
-                    : opt.label,
-              }))}
-            />
-          </div>
-
-          {/* Daily Checklist */}
-          <div className="modal-section">
-            <div className="modal-section-label-row">
-              <span className="modal-section-label">
-                <CheckSquare size={14} aria-hidden="true" />
-                <span>เช็กลิสต์ก่อนขึ้นเวร</span>
-              </span>
-              {checklist.length > 0 && (
-                <span className={`checklist-progress-pill ${checkDone === checklist.length ? 'is-done' : ''}`}>
-                  {checkDone}/{checklist.length}
-                </span>
-              )}
-            </div>
-
-            <div className="checklist-add-row">
-              <input
-                type="text"
-                className="input-field"
-                placeholder="เพิ่มรายการเช็กลิสต์ เช่น เตรียมชุดสครับ, ชาร์จมือถือ..."
-                value={newTaskText}
-                onChange={(e) => setNewTaskText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddChecklist();
-                  }
-                }}
-              />
               <button
                 type="button"
-                className="btn btn-soft btn-sm"
-                onClick={handleAddChecklist}
-                disabled={!newTaskText.trim()}
+                className="btn-icon"
+                onClick={onClose}
+                aria-label="ปิดหน้าต่าง"
               >
-                <Plus size={14} aria-hidden="true" />
-                <span>เพิ่ม</span>
+                <X size={18} />
               </button>
             </div>
 
-            {checklist.length > 0 && (
-              <ul className="checklist-list">
-                <AnimatePresence initial={false}>
-                  {checklist.map((item) => (
-                    <motion.li
-                      key={item.id}
-                      layout
-                      initial={{ opacity: 0, y: 8, scale: 0.97 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, x: -24, scale: 0.95 }}
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className={`checklist-item ${item.done ? 'is-done' : ''}`}
-                    >
+            <div key={dateStr} className="modal-body day-modal-body modal-day-swap">
+              {/* 1. Shift Type Toggle Grid (Stitch 3-col symmetrical selector) */}
+              <div className="v5-modal-card">
+                <div className="v5-modal-card-head">
+                  <span className="modal-label">ประเภทเวรวันนี้</span>
+                  <span className="v5-modal-badge">
+                    {shifts.length > 0 ? `เลือกแล้ว ${shifts.length} เวร` : 'ยังไม่ได้เลือก'}
+                  </span>
+                </div>
+                <div className="v5-shift-toggle-grid">
+                  {presets.map((p) => {
+                    const isSelected = selectedTypes.has(p.id);
+                    return (
                       <button
+                        key={p.id}
                         type="button"
-                        className="checklist-toggle"
-                        onClick={() => handleToggleChecklist(item.id)}
-                        aria-pressed={item.done}
+                        className={`v5-shift-toggle s-${p.colorKey || 'custom'}${isSelected ? ' is-selected' : ''}`}
+                        onClick={() => handleTogglePresetShift(p.id)}
+                        aria-pressed={isSelected}
                       >
-                        <span className={`checklist-box ${item.done ? 'checked' : ''}`}>
-                          {item.done && <Check size={11} strokeWidth={3} aria-hidden="true" />}
+                        <ShiftIcon name={p.icon} size={13} />
+                        <span>
+                          {p.label} ({p.short})
                         </span>
-                        <span className="checklist-text">{item.text}</span>
                       </button>
-                      <button
-                        type="button"
-                        className="btn-icon btn-icon-xs"
-                        onClick={() => handleDeleteChecklist(item.id)}
-                        aria-label={`ลบรายการ ${item.text}`}
-                      >
-                        <X size={13} />
-                      </button>
-                    </motion.li>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Per-Shift Time Editor Cards (supports multiple shifts!) */}
+              {shifts.length > 0 && (
+                <div className="v5-modal-card">
+                  <div className="v5-modal-card-head">
+                    <span className="modal-label">เวลาขึ้น–ลงเวร (แยกทีละเวร)</span>
+                    <span className="v5-modal-badge">{fmtH(totalHours)} ชม.</span>
+                  </div>
+                  <div className="day-shifts-list">
+                    {shifts.map((s, idx) => {
+                      const sh = calcShiftHours(s);
+                      const showTimes = s.hasTime !== false && s.type !== 'off' && s.type !== 'leave';
+                      return (
+                        <div key={`${s.type}-${idx}`} className="day-shift-row shift-row-enter">
+                          <div className="day-shift-row-head">
+                            <span className={`shift-pill s-${s.colorKey || 'custom'}`}>
+                              <ShiftIcon name={s.icon} size={12} />
+                              <span>{s.label}</span>
+                            </span>
+                            <div className="day-shift-row-right">
+                              {showTimes && <span className="shift-row-hrs">{fmtH(sh)} ชม.</span>}
+                              <button
+                                type="button"
+                                className="btn-icon btn-icon-xs btn-danger-ghost"
+                                onClick={() => handleRemoveShift(idx)}
+                                aria-label={`ลบเวร ${s.label}`}
+                                title="ลบเวรนี้"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {showTimes && (
+                            <div className="day-shift-controls">
+                              <div className="shift-time-range">
+                                <span className="shift-time-lbl">ตั้งแต่</span>
+                                <TimePicker
+                                  value={s.start || '08:00'}
+                                  onChange={(val) => handleUpdateShift(idx, { start: val })}
+                                  ariaLabel={`เวลาเริ่มเวร ${s.label}`}
+                                />
+                                <span className="shift-time-sep" aria-hidden="true">–</span>
+                                <span className="shift-time-lbl">ถึง</span>
+                                <TimePicker
+                                  value={s.end || '16:00'}
+                                  onChange={(val) => handleUpdateShift(idx, { end: val })}
+                                  ariaLabel={`เวลาเลิกเวร ${s.label}`}
+                                />
+                              </div>
+
+                              <div className="v5-quick-time-row">
+                                {QUICK_TIME_RANGES.map((qr) => (
+                                  <button
+                                    key={qr.label}
+                                    type="button"
+                                    className={`v5-quick-time-chip${
+                                      s.start === qr.start && s.end === qr.end ? ' active' : ''
+                                    }`}
+                                    onClick={() =>
+                                      handleUpdateShift(idx, { start: qr.start, end: qr.end })
+                                    }
+                                  >
+                                    {qr.label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="input-group shift-ward-group">
+                                <span className="input-adorn" aria-hidden="true">
+                                  <MapPin size={14} />
+                                </span>
+                                <input
+                                  type="text"
+                                  className="input-group-control"
+                                  value={s.ward || ''}
+                                  onChange={(e) => handleUpdateShift(idx, { ward: e.target.value })}
+                                  placeholder="หอผู้ป่วย / แผนก (เช่น ICU 2, ER)"
+                                  aria-label={`วอร์ดของเวร ${s.label}`}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 3. NEW: Daily Extra Income (Stitch ShiftDetailEdit) */}
+              <div className="v5-modal-card">
+                <div className="v5-modal-card-head">
+                  <span className="modal-label label-with-ico">
+                    <Coins size={14} aria-hidden="true" />
+                    <span>รายได้อื่นๆ ในวันนี้</span>
+                  </span>
+                  {dailyExtraSum > 0 && (
+                    <strong className="v5-daily-extra-sum">+{fmtMoney(dailyExtraSum)}</strong>
+                  )}
+                </div>
+                <p className="v5-modal-sub">เช่น ขึ้นเวรแทน รับจ๊อบนอก หรือค่าเดินทาง</p>
+
+                <div className="v5-daily-extra-chips">
+                  {DAILY_EXTRA_PRESETS.map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      className="v5-extra-quick-chip"
+                      onClick={() => handleAddDailyExtra(p.label, p.amount)}
+                    >
+                      + {p.label} {fmtMoney(p.amount)}
+                    </button>
                   ))}
-                </AnimatePresence>
-              </ul>
-            )}
-          </div>
-        </div>
+                </div>
 
-        <div className="modal-footer day-modal-footer">
-          <div className="modal-footer-left">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm btn-danger-soft"
-              onClick={handleClear}
-            >
-              <Trash2 size={14} aria-hidden="true" />
-              <span>ล้างวันนี้</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={handleGoogleCal}
-              title="ส่งเวรวันนี้ไป Google Calendar"
-            >
-              <CalendarPlus size={14} aria-hidden="true" />
-              <span>Google Cal</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => {
-                onClose();
-                onOpenSettings();
-              }}
-              title="ตั้งค่าเวลาเวรและอัตราค่าตอบแทน"
-            >
-              <Settings size={14} aria-hidden="true" />
-              <span>ตั้งค่าเวร</span>
-            </button>
-          </div>
+                {dailyExtras.length > 0 && (
+                  <div className="v5-daily-extra-list">
+                    {dailyExtras.map((item) => (
+                      <div key={item.id} className="v5-daily-extra-row">
+                        <span>{item.label}</span>
+                        <div className="v5-daily-extra-right">
+                          <strong>+{fmtMoney(item.amount)}</strong>
+                          <button
+                            type="button"
+                            className="btn-icon btn-icon-xs"
+                            onClick={() => handleRemoveDailyExtra(item.id)}
+                            aria-label={`ลบ ${item.label}`}
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
-          <div className="modal-footer-right">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-              ปิด
-            </button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={handleSave}>
-              บันทึกเวลา
-            </button>
-          </div>
-        </div>
+                <div className="v5-daily-extra-form">
+                  <input
+                    type="text"
+                    className="input-field"
+                    value={newExtraLabel}
+                    onChange={(e) => setNewExtraLabel(e.target.value)}
+                    placeholder="ชื่อรายการ (เช่น ค่าวิทยากร)"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step={50}
+                    className="input-field input-num"
+                    value={newExtraAmt}
+                    onChange={(e) => setNewExtraAmt(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleCustomDailyExtraSubmit();
+                      }
+                    }}
+                    placeholder="฿ จำนวน"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary v5-daily-extra-add"
+                    onClick={handleCustomDailyExtraSubmit}
+                    aria-label="เพิ่มรายได้วันนี้"
+                  >
+                    <Plus size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {/* 4. Daily Note */}
+              <div className="modal-section">
+                <label htmlFor="day-note-input" className="modal-label label-with-ico">
+                  <StickyNote size={14} aria-hidden="true" />
+                  <span>หมายเหตุประจำวัน</span>
+                </label>
+                <textarea
+                  id="day-note-input"
+                  className="input-field note-textarea"
+                  rows={2}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="บันทึกการส่งเวร นัดประชุม แลกเวร หรือเรื่องสำคัญวันนี้..."
+                />
+              </div>
+
+              {/* 5. Per-day Reminder Override */}
+              <div className="modal-section">
+                <label htmlFor="day-reminder-select" className="modal-label label-with-ico">
+                  <Bell size={14} aria-hidden="true" />
+                  <span>แจ้งเตือนเฉพาะวันนี้</span>
+                </label>
+                <GlassSelect
+                  id="day-reminder-select"
+                  value={String(reminder)}
+                  onChange={(val) => setReminder(val === 'default' ? 'default' : Number(val) || 0)}
+                  icon={<Bell size={14} />}
+                  title="แจ้งเตือนเฉพาะวันนี้"
+                  options={REMINDER_OPTIONS.map((opt) => ({
+                    value: opt.value,
+                    label: opt.value === 'default' ? defaultAlarmLabel : opt.label,
+                  }))}
+                />
+              </div>
+
+              {/* 6. Daily Checklist */}
+              <div className="modal-section">
+                <div className="modal-section-head">
+                  <span className="modal-label label-with-ico">
+                    <CheckSquare size={14} aria-hidden="true" />
+                    <span>เช็กลิสต์ก่อนขึ้นเวร</span>
+                  </span>
+                  {checklist.length > 0 && (
+                    <span className="checklist-counter">
+                      {checkDone}/{checklist.length}
+                    </span>
+                  )}
+                </div>
+
+                <div className="checklist-add-row">
+                  <input
+                    type="text"
+                    className="input-field"
+                    value={newTaskText}
+                    onChange={(e) => setNewTaskText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddChecklist();
+                      }
+                    }}
+                    placeholder="เพิ่มรายการเช็กลิสต์ เช่น เตรียมชุดสครับ, ชาร์จมือถือ..."
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-soft btn-sm"
+                    onClick={handleAddChecklist}
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    <span>เพิ่ม</span>
+                  </button>
+                </div>
+
+                {checklist.length > 0 && (
+                  <ul className="checklist-items">
+                    <AnimatePresence initial={false}>
+                      {checklist.map((item) => (
+                        <motion.li
+                          key={item.id}
+                          layout
+                          initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, x: -16, height: 0, marginBottom: 0 }}
+                          transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                          className={`checklist-item ${item.done ? 'is-done' : ''}`}
+                        >
+                          <button
+                            type="button"
+                            className="checklist-toggle"
+                            onClick={() => handleToggleChecklist(item.id)}
+                            aria-pressed={item.done}
+                          >
+                            <span className="checklist-box">
+                              {item.done && <Check size={12} aria-hidden="true" />}
+                            </span>
+                            <span className="checklist-text">{item.text}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-icon btn-icon-xs"
+                            onClick={() => handleRemoveChecklist(item.id)}
+                            aria-label={`ลบรายการ ${item.text}`}
+                          >
+                            <X size={13} />
+                          </button>
+                        </motion.li>
+                      ))}
+                    </AnimatePresence>
+                  </ul>
+                )}
+              </div>
+            </div>
+
+            <div className="modal-footer day-modal-footer">
+              <div className="modal-footer-left">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm btn-danger-soft"
+                  onClick={handleClear}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>ล้างวันนี้</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={handleGoogleCal}
+                  title="เพิ่มเวรวันนี้ลง Google Calendar"
+                >
+                  <CalendarPlus size={14} aria-hidden="true" />
+                  <span>Google Cal</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={onOpenSettings}
+                  title="ตั้งค่าเวลาเวรมาตรฐาน"
+                >
+                  <Settings size={14} aria-hidden="true" />
+                  <span>ตั้งค่าเวร</span>
+                </button>
+              </div>
+
+              <div className="modal-footer-right">
+                <button type="button" className="btn btn-ghost" onClick={onClose}>
+                  ปิด
+                </button>
+                <button type="button" className="btn btn-primary" onClick={handleSave}>
+                  บันทึกเวลา
+                </button>
+              </div>
+            </div>
           </motion.div>
         </motion.div>
       )}

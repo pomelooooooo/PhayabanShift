@@ -9,12 +9,12 @@ export interface ThemePresetMeta {
 }
 
 export const THEME_PRESETS: ThemePresetMeta[] = [
-  { id: 'peach', name: 'Peach Milk', swatch: '#ec7d8d' },
-  { id: 'sakura', name: 'Sakura Pink', swatch: '#e875a4' },
-  { id: 'matcha', name: 'Matcha Latte', swatch: '#5ea58a' },
-  { id: 'lilac', name: 'Lilac Dream', swatch: '#9677e8' },
-  { id: 'sky', name: 'Baby Sky', swatch: '#5ba4e6' },
-  { id: 'butter', name: 'Butter Cream', swatch: '#d99748' },
+  { id: 'peach', name: 'Peach Milk', swatch: '#c2522d' },
+  { id: 'sakura', name: 'Sakura Pink', swatch: '#cc4d7d' },
+  { id: 'matcha', name: 'Matcha Latte', swatch: '#2f8567' },
+  { id: 'lilac', name: 'Lilac Dream', swatch: '#7455cc' },
+  { id: 'sky', name: 'Baby Sky', swatch: '#2e79c7' },
+  { id: 'butter', name: 'Butter Cream', swatch: '#b8731e' },
 ];
 
 export const BG_PRESETS: Record<string, string> = {
@@ -153,18 +153,18 @@ export function applyThemeToDom(theme: ThemeConfig): void {
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
     const lightTopTints: Record<string, string> = {
-      peach: '#fce8ec',
-      sakura: '#fde9f2',
-      matcha: '#e8f6ef',
-      lilac: '#f0eaff',
-      sky: '#e7f3ff',
-      butter: '#fdf3df',
+      peach: '#fdf7f3',
+      sakura: '#fef6fa',
+      matcha: '#f4faf6',
+      lilac: '#f8f6fe',
+      sky: '#f4f9fe',
+      butter: '#fdfaf2',
     };
     const color = dark
-      ? '#17131e'
+      ? '#111319'
       : theme.preset === 'custom'
-        ? lighten(theme.custom || '#ec7d8d', 0.78)
-        : lightTopTints[theme.preset || 'peach'] || '#fce8ec';
+        ? lighten(theme.custom || '#c2522d', 0.82)
+        : lightTopTints[theme.preset || 'peach'] || '#fdf7f3';
     metaTheme.setAttribute('content', color);
   }
 

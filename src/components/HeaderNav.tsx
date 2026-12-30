@@ -3,11 +3,13 @@ import { motion } from 'motion/react';
 import {
   BarChart3,
   Calendar,
+  CalendarCheck,
   Cloud,
   CloudOff,
   Download,
   List,
   Moon,
+  MoreHorizontal,
   Palette,
   Printer,
   RefreshCw,
@@ -15,6 +17,7 @@ import {
   Settings,
   Smartphone,
   Sun,
+  Trash2,
   Undo2,
 } from 'lucide-react';
 import type { MediaGalleryItem, ThemeConfig, ThemePresetId, UserProfile, ViewMode } from '../types';
@@ -35,6 +38,8 @@ export interface HeaderNavProps {
   canUndo: boolean;
   onUndo: () => void;
   onOpenPattern: () => void;
+  onGoToday?: () => void;
+  onClearMonth?: () => void;
   onExportCsv: () => void;
   onPrint: () => void;
   cloudEnabled?: boolean;
@@ -45,8 +50,8 @@ export interface HeaderNavProps {
 
 const NAV_TABS: { id: ViewMode; label: string; Icon: React.ComponentType<{ size?: number | string }> }[] = [
   { id: 'calendar', label: 'ปฏิทิน', Icon: Calendar },
-  { id: 'agenda', label: 'รายการเวร', Icon: List },
-  { id: 'annual', label: 'สถิติรายปี', Icon: BarChart3 },
+  { id: 'agenda', label: 'รายการ', Icon: List },
+  { id: 'annual', label: 'สถิติปี', Icon: BarChart3 },
   { id: 'settings', label: 'ตั้งค่า', Icon: Settings },
 ];
 
@@ -63,6 +68,8 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   canUndo,
   onUndo,
   onOpenPattern,
+  onGoToday,
+  onClearMonth,
   onExportCsv,
   onPrint,
   cloudEnabled = false,
@@ -71,17 +78,25 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   onOpenAuth,
 }) => {
   const [themeOpen, setThemeOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const themeWrapRef = useRef<HTMLDivElement>(null);
+  const moreWrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!themeOpen) return;
+    if (!themeOpen && !moreOpen) return;
     const handlePointerDown = (e: MouseEvent) => {
       if (themeWrapRef.current && !themeWrapRef.current.contains(e.target as Node)) {
         setThemeOpen(false);
       }
+      if (moreWrapRef.current && !moreWrapRef.current.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setThemeOpen(false);
+      if (e.key === 'Escape') {
+        setThemeOpen(false);
+        setMoreOpen(false);
+      }
     };
     document.addEventListener('mousedown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
@@ -89,7 +104,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [themeOpen]);
+  }, [themeOpen, moreOpen]);
 
   const avatarSrc = resolveAvatarSrc(profile.avatar, avatarGallery);
   const subtitle =
@@ -261,25 +276,82 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
           <Undo2 size={16} />
         </button>
 
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onExportCsv}
-          title="ส่งออก CSV เดือนนี้"
-          aria-label="ส่งออก CSV"
-        >
-          <Download size={16} />
-        </button>
+        <div className="theme-wrap" ref={moreWrapRef}>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-expanded={moreOpen}
+            aria-haspopup="menu"
+            onClick={() => {
+              setMoreOpen((o) => !o);
+              setThemeOpen(false);
+            }}
+            title="เมนูเพิ่มเติม (วันนี้, ล้างเดือน, CSV, พิมพ์)"
+            aria-label="เมนูเพิ่มเติม"
+          >
+            <MoreHorizontal size={16} />
+          </button>
 
-        <button
-          type="button"
-          className="icon-btn topbar-print-btn"
-          onClick={onPrint}
-          title="พิมพ์ตารางเวร"
-          aria-label="พิมพ์ตารางเวร"
-        >
-          <Printer size={16} />
-        </button>
+          {moreOpen && (
+            <div className="popover popover-anim more-popover" role="menu" aria-label="เครื่องมือเพิ่มเติม">
+              {onGoToday && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="more-menu-item"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onGoToday();
+                  }}
+                >
+                  <CalendarCheck size={14} />
+                  <span>ไปที่เดือนปัจจุบัน (วันนี้)</span>
+                </button>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                className="more-menu-item"
+                onClick={() => {
+                  setMoreOpen(false);
+                  onExportCsv();
+                }}
+              >
+                <Download size={14} />
+                <span>ส่งออกตารางเวร CSV (Excel)</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="more-menu-item"
+                onClick={() => {
+                  setMoreOpen(false);
+                  onPrint();
+                }}
+              >
+                <Printer size={14} />
+                <span>พิมพ์ตารางเวร / บันทึก PDF</span>
+              </button>
+              {onClearMonth && (
+                <>
+                  <div className="more-menu-divider" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="more-menu-item is-danger"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onClearMonth();
+                    }}
+                  >
+                    <Trash2 size={14} />
+                    <span>ล้างตารางเวรเดือนนี้</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
 
         <div className="theme-wrap" ref={themeWrapRef}>
           <button

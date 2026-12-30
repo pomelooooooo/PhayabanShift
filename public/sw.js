@@ -1,15 +1,15 @@
 'use strict';
 
-const CACHE_NAME = 'nurseshift-cache-v5';
+const CACHE_NAME = 'nurseshift-cache-v7';
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './apple-touch-icon.png',
   './icons/icon-192.png',
-  './icons/icon-192.svg',
-  './icons/icon-512.svg',
-  './icons/icon-maskable.svg',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
   './icons/avatars/kitty.jpg',
   './icons/avatars/melody.jpg',
   './icons/avatars/cinnamo.jpg',

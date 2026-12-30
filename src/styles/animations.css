@@ -190,18 +190,14 @@
   }
 }
 
+/* Modal & Bottom Sheet transitions are driven exclusively by motion/react (AnimatePresence)
+   so exit transforms/opacity never collide with CSS fill-mode: both. */
 .modal-backdrop {
-  animation: backdropFadeIn 180ms ease-out both;
+  will-change: opacity;
 }
 
 .modal-sheet {
-  animation: modalSpringIn 240ms var(--ease-spring) both;
-}
-
-@media (max-width: 768px) {
-  .modal-sheet {
-    animation: sheetSlideUp 260ms var(--ease-out-expo) both;
-  }
+  will-change: transform, opacity;
 }
 
 .popover-anim {

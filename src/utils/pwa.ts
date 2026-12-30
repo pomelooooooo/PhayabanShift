@@ -158,8 +158,8 @@ function showNotification(
   }
 
   const notifOptions: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
-    icon: './icons/icon-192.svg',
-    badge: './icons/icon-192.svg',
+    icon: './icons/icon-192.png?v=7',
+    badge: './icons/icon-192.png?v=7',
     vibrate: [180, 90, 180],
     data: { url: './' },
     ...(options || {}),

@@ -18,6 +18,7 @@ import type {
   ShiftPreset,
 } from '../types';
 import {
+  calcDayDailyExtra,
   calcDayHours,
   fmtH,
   getDayRecord,
@@ -208,6 +209,32 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </div>
         </div>
 
+        {/* Fatigue Risk Top Alert Banner (Stitch v5 Upgrade) */}
+        {stats.warnItems.length > 0 && (
+          <div className="fatigue-top-banner" role="alert">
+            <div className="fatigue-top-left">
+              <AlertTriangle size={16} className="fatigue-top-ico" aria-hidden="true" />
+              <div className="fatigue-top-text">
+                <strong>พบความเสี่ยงล้า ({stats.warnItems.length} วัน)</strong>
+                <span>
+                  {stats.warnItems
+                    .slice(0, 2)
+                    .map((w) => w.text)
+                    .join(' · ')}
+                  {stats.warnItems.length > 2 ? ` และอีก ${stats.warnItems.length - 2} วัน` : ''}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="fatigue-top-jump"
+              onClick={() => onOpenDay(stats.warnItems[0].dateStr)}
+            >
+              ดูวันที่ {stats.warnItems[0].day}
+            </button>
+          </div>
+        )}
+
         <div className="paint-toolbar-wrap">
           <div className="paint-toolbar" role="toolbar" aria-label="แถบเครื่องมือแต้มเวรด่วน">
             <button
@@ -264,6 +291,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <span>ลบ</span>
             </button>
           </div>
+          <p className="paint-inline-hint">
+            {activeBrush === 'select'
+              ? 'แตะวันที่เพื่อดูรายละเอียด แก้เวลา หรือเพิ่มรายได้รายวัน'
+              : 'โหมดลงเวรเร็ว: แตะหรือลากผ่านหลายวันเพื่อลงเวรทันที'}
+          </p>
         </div>
 
         <div className="cal-weekdays" role="row">
@@ -310,6 +342,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             const checkTotal = rec.checklist.length;
             const checkDone = rec.checklist.filter((c) => c.done).length;
             const hasNote = Boolean(rec.note && rec.note.trim());
+            const dayExtraTotal = calcDayDailyExtra(rec);
 
             return (
               <div
@@ -364,8 +397,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   ))}
                 </div>
 
-                {(hasNote || checkTotal > 0) && (
+                {(hasNote || checkTotal > 0 || dayExtraTotal > 0) && (
                   <div className="cal-cell-foot">
+                    {dayExtraTotal > 0 && (
+                      <span
+                        className="cal-meta-pill is-extra"
+                        title={`รายได้อื่นๆ ในวันนี้ +฿${dayExtraTotal.toLocaleString('th-TH')}`}
+                      >
+                        +฿
+                      </span>
+                    )}
                     {hasNote && (
                       <span className="cal-meta-pill" title={rec.note}>
                         <StickyNote size={10} aria-hidden="true" />

@@ -261,6 +261,16 @@ export function mergeAppStates(localState: AppState, cloudState: AppState): AppS
       }
     );
 
+  const seenExtras = new Set<string>();
+    const dailyExtras = [...(cloudRec.dailyExtras || []), ...(localRec.dailyExtras || [])].filter(
+      (item) => {
+        const key = `${(item.label || '').trim().toLowerCase()}__${item.amount}`;
+        if (!item.label?.trim() || seenExtras.has(key)) return false;
+        seenExtras.add(key);
+        return true;
+      }
+    );
+
     const mergedDay: DayRecord = {
       shifts,
       note,
@@ -269,6 +279,7 @@ export function mergeAppStates(localState: AppState, cloudState: AppState): AppS
         cloudRec.reminder !== undefined && cloudRec.reminder !== 'default'
           ? cloudRec.reminder
           : localRec.reminder ?? 'default',
+      dailyExtras,
     };
     mergedSchedule[dateStr] = mergedDay;
   }
@@ -295,6 +306,7 @@ export function mergeAppStates(localState: AppState, cloudState: AppState): AppS
     profile: {
       name: cloudState.profile.name || localState.profile.name,
       ward: cloudState.profile.ward || localState.profile.ward,
+      position: cloudState.profile.position || localState.profile.position,
       avatar:
         cloudState.profile.avatar?.type !== 'preset' || cloudState.profile.avatar?.value !== 'kitty'
           ? cloudState.profile.avatar

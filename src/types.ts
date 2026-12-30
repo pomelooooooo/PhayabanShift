@@ -24,11 +24,20 @@ export interface ChecklistItem {
 
 export type DayReminderValue = 'default' | number;
 
+export interface DailyExtraItem {
+  id: string;
+  label: string;
+  amount: number;
+}
+
+export type LoopDurationMode = 'endOfMonth' | '14days' | '30days' | '90days';
+
 export interface DayRecord {
   shifts: ShiftItem[];
   note: string;
   checklist: ChecklistItem[];
   reminder?: DayReminderValue;
+  dailyExtras?: DailyExtraItem[];
 }
 
 export type ScheduleMap = Record<string, DayRecord>;
@@ -80,6 +89,7 @@ export interface AvatarConfig {
 export interface UserProfile {
   name: string;
   ward: string;
+  position?: string;
   avatar: AvatarConfig;
 }
 
@@ -132,12 +142,20 @@ export interface AppState {
   bg: BgConfig;
 }
 
+export interface FatigueWarningItem {
+  dateStr: string;
+  day: number;
+  text: string;
+}
+
 export interface MonthStats {
   m: number;
   a: number;
   n: number;
   ot: number;
   off: number;
+  offOnly: number;
+  leave: number;
   hrs: number;
   otHrs: number;
   payBase: number;
@@ -145,11 +163,13 @@ export interface MonthStats {
   payCustomShifts: number;
   payShift: number;
   payOT: number;
+  payDailyExtra: number;
   payExtraIncome: number;
   payDeduction: number;
   payTotal: number;
   warnDates: Set<string>;
   warnMsgs: string[];
+  warnItems: FatigueWarningItem[];
 }
 
 export interface AnnualMonthRow {
@@ -167,6 +187,7 @@ export interface AnnualMonthRow {
   payBase: number;
   payShift: number;
   payOT: number;
+  payDailyExtra: number;
   payExtraIncome: number;
   payDeduction: number;
   payTotal: number;
@@ -192,6 +213,7 @@ export interface AnnualStats {
   totalPayBase: number;
   totalPayShift: number;
   totalPayOT: number;
+  totalPayDailyExtra: number;
   totalPayExtraIncome: number;
   totalPayDeduction: number;
   totalPay: number;

@@ -5,9 +5,12 @@ import type {
   BgConfig,
   CustomShiftRate,
   DayRecord,
+  LoopDurationMode,
   MediaGalleryItem,
   PayRates,
   ScheduleMap,
+  ShiftIconName,
+  ShiftPreset,
   ThemeConfig,
   UserProfile,
   ViewMode,
@@ -37,6 +40,7 @@ import {
   parseDate,
   parseIcsFile,
   THAI_MONTHS,
+  THAI_MONTHS_SHORT,
   toDateStr,
 } from './utils/schedule';
 import {
@@ -487,6 +491,11 @@ export default function App() {
     applyThemeToDom(theme);
   }, [theme]);
 
+  // Reset scroll to top when switching main navigation tabs
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [view]);
+
   // Persist AppState to localStorage, refresh shift notification, and debounced cloud sync
   useEffect(() => {
     saveAppState(state);
@@ -674,7 +683,11 @@ export default function App() {
         const nextSchedule = { ...prev.schedule };
         const existing = getDayRecord(nextSchedule, dateStr);
         if (brushId === 'erase') {
-          if (existing.note || existing.checklist.length) {
+          if (
+            existing.note ||
+            existing.checklist.length ||
+            (existing.dailyExtras && existing.dailyExtras.length)
+          ) {
             nextSchedule[dateStr] = { ...existing, shifts: [] };
           } else {
             delete nextSchedule[dateStr];
@@ -708,6 +721,7 @@ export default function App() {
         record.shifts.length === 0 &&
         !record.note.trim() &&
         record.checklist.length === 0 &&
+        (!record.dailyExtras || record.dailyExtras.length === 0) &&
         (record.reminder === undefined || record.reminder === 'default');
       if (isEmpty) {
         delete nextSchedule[dateStr];
@@ -729,29 +743,47 @@ export default function App() {
     showToast('ล้างรายการของวันนี้แล้ว');
   };
 
-  // Pattern Repeater handler (preserves notes, checklists, and per-day reminders)
-  const handleApplyPattern = (patternIds: string[], startDay: number) => {
+  // Pattern Repeater handler (supports multi-duration loops across month boundaries;
+  // preserves notes, checklists, daily extra income, and per-day reminders)
+  const handleApplyPattern = (
+    patternIds: string[],
+    startDay: number,
+    duration: LoopDurationMode = 'endOfMonth'
+  ) => {
     if (!patternIds.length) return;
     pushUndo(state.schedule);
     const dim = new Date(year, month + 1, 0).getDate();
+    const totalDays =
+      duration === '14days'
+        ? 14
+        : duration === '30days'
+          ? 30
+          : duration === '90days'
+            ? 90
+            : Math.max(0, dim - startDay + 1);
+    if (totalDays <= 0) return;
+
     setState((prev) => {
       const nextSchedule = { ...prev.schedule };
-      let idx = 0;
-      for (let d = startDay; d <= dim; d++) {
-        const ds = toDateStr(year, month, d);
+      for (let i = 0; i < totalDays; i++) {
+        const dt = new Date(year, month, startDay + i);
+        const ds = toDateStr(dt.getFullYear(), dt.getMonth(), dt.getDate());
         const existing = getDayRecord(nextSchedule, ds);
-        const presetId = patternIds[idx % patternIds.length];
+        const presetId = patternIds[i % patternIds.length];
         const shift = makeShiftFromPreset(prev.presets, presetId, prev.profile.ward);
         nextSchedule[ds] = {
           ...existing,
           shifts: [shift],
         };
-        idx++;
       }
       return { ...prev, schedule: nextSchedule };
     });
     setPatternOpen(false);
-    showToast(`วนลูปเวรตั้งแต่วันที่ ${startDay} จนถึงสิ้นเดือนแล้ว`);
+    showToast(
+      duration === 'endOfMonth'
+        ? `วนลูปเวรตั้งแต่วันที่ ${startDay} จนถึงสิ้นเดือนแล้ว`
+        : `วนลูปเวรอัตโนมัติ ${totalDays} วัน (เริ่ม ${startDay} ${THAI_MONTHS_SHORT[month]}) แล้ว`
+    );
   };
 
   // Notification handlers
@@ -792,17 +824,43 @@ export default function App() {
     }));
   };
 
+  const handleUpdatePreset = (
+    presetId: string,
+    patch: Partial<
+      Pick<ShiftPreset, 'label' | 'short' | 'start' | 'end' | 'hasTime' | 'colorKey' | 'icon'>
+    >
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      presets: prev.presets.map((p) => {
+        if (p.id !== presetId) return p;
+        const nextHasTime = patch.hasTime !== undefined ? patch.hasTime : p.hasTime;
+        return {
+          ...p,
+          ...patch,
+          hasTime: nextHasTime,
+          start: nextHasTime ? (patch.start ?? (p.start || '08:00')) : '',
+          end: nextHasTime ? (patch.end ?? (p.end || '16:00')) : '',
+        };
+      }),
+    }));
+  };
+
   const handleAddPreset = (
     label: string,
     short: string,
     start: string,
     end: string,
-    rate?: CustomShiftRate
+    rate?: CustomShiftRate,
+    options?: { hasTime?: boolean; colorKey?: string; icon?: ShiftIconName }
   ) => {
     const id = `custom_${Date.now()}`;
+    const hasTime = options?.hasTime !== false;
+    const colorKey = options?.colorKey || 'custom';
+    const icon = options?.icon || (hasTime ? 'star' : 'cup');
     setState((prev) => {
       const nextCustomShifts = { ...(prev.rates.customShifts || {}) };
-      if (rate && rate.amount > 0) {
+      if (hasTime && rate && rate.amount > 0) {
         nextCustomShifts[id] = { amount: rate.amount, unit: rate.unit };
       }
       return {
@@ -811,13 +869,13 @@ export default function App() {
           ...prev.presets,
           {
             id,
-            colorKey: 'custom',
-            icon: 'star',
+            colorKey,
+            icon,
             label,
             short,
-            start,
-            end,
-            hasTime: true,
+            start: hasTime ? start : '',
+            end: hasTime ? end : '',
+            hasTime,
             builtin: false,
           },
         ],
@@ -831,6 +889,19 @@ export default function App() {
   };
 
   const handleDeletePreset = (presetId: string) => {
+    if (state.presets.length <= 1) {
+      showToast('ต้องมีประเภทเวรอย่างน้อย 1 รายการ');
+      return;
+    }
+    const target = state.presets.find((p) => p.id === presetId);
+    if (!target) return;
+    if (
+      !window.confirm(
+        `ต้องการลบประเภทเวร "${target.label}" ออกจากรายการใช่หรือไม่?\n(สามารถกด "รีเซ็ตค่าเริ่มต้น" เพื่อคืนค่าได้ตลอดเวลา)`
+      )
+    ) {
+      return;
+    }
     setState((prev) => {
       const nextCustomShifts = { ...(prev.rates.customShifts || {}) };
       delete nextCustomShifts[presetId];
@@ -844,7 +915,7 @@ export default function App() {
       };
     });
     if (activeBrush === presetId) setActiveBrush('select');
-    showToast('ลบประเภทเวรแล้ว');
+    showToast(`ลบเวร "${target.label}" แล้ว`);
   };
 
   const handleSyncPresetsToMonth = () => {
@@ -859,14 +930,23 @@ export default function App() {
           ...rec,
           shifts: rec.shifts.map((s) => {
             const p = prev.presets.find((x) => x.id === s.type);
-            if (!p || !p.hasTime) return s;
-            return { ...s, start: p.start, end: p.end, label: p.label, short: p.short };
+            if (!p) return s;
+            return {
+              ...s,
+              label: p.label,
+              short: p.short,
+              colorKey: p.colorKey,
+              icon: p.icon,
+              hasTime: p.hasTime,
+              start: p.hasTime ? p.start : '',
+              end: p.hasTime ? p.end : '',
+            };
           }),
         };
       });
       return { ...prev, schedule: nextSchedule };
     });
-    showToast(`อัปเดตเวลาเวรเดิมในเดือน${THAI_MONTHS[month]}แล้ว`);
+    showToast(`อัปเดตข้อมูลเวรเดิมในเดือน${THAI_MONTHS[month]}แล้ว`);
   };
 
   const handleResetPresets = () => {
@@ -1266,7 +1346,12 @@ export default function App() {
     showToast('กู้คืนข้อมูลสำเร็จ');
   };
 
-  const isFullWidthView = view === 'annual' || view === 'settings';
+  const isFullWidthView = view === 'agenda' || view === 'annual' || view === 'settings';
+
+  const handleExportCsvClick = () => {
+    exportCsv(year, month, state.schedule);
+    showToast(`ส่งออกไฟล์ CSV เดือน${THAI_MONTHS[month]}แล้ว`);
+  };
 
   return (
     <MotionConfig reducedMotion="user">
@@ -1292,10 +1377,9 @@ export default function App() {
         canUndo={undoStack.length > 0}
         onUndo={handleUndo}
         onOpenPattern={() => setPatternOpen(true)}
-        onExportCsv={() => {
-          exportCsv(year, month, state.schedule);
-          showToast(`ส่งออกไฟล์ CSV เดือน${THAI_MONTHS[month]}แล้ว`);
-        }}
+        onGoToday={handleGoToday}
+        onClearMonth={handleClearMonth}
+        onExportCsv={handleExportCsvClick}
         onPrint={() => window.print()}
         cloudEnabled={isCloudEnabled}
         authEmail={authUser?.email ?? null}
@@ -1349,55 +1433,34 @@ export default function App() {
                 onRequestNotification={handleRequestNotification}
                 onTestNotification={handleTestNotification}
                 onOpenDay={(ds) => setDayModalDate(ds)}
+                onOpenIncomeView={() => setView('agenda')}
               />
             </div>
           </React.Fragment>
         )}
 
         {view === 'agenda' && (
-          <React.Fragment key="view-agenda">
-            <div className="primary-col view-enter">
-              <AgendaView
-                year={year}
-                month={month}
-                monthDir={monthDir}
-                schedule={state.schedule}
-                stats={monthStats}
-                bg={state.bg}
-                wallpaperGallery={wallpaperGallery}
-                onPrevMonth={handlePrevMonth}
-                onNextMonth={handleNextMonth}
-                onGoToday={handleGoToday}
-                onClearMonth={handleClearMonth}
-                onOpenDay={(ds) => setDayModalDate(ds)}
-              />
-            </div>
-
-            <div className="side-col view-enter">
-              <SidePanel
-                year={year}
-                month={month}
-                profile={state.profile}
-                avatarGallery={avatarGallery}
-                schedule={state.schedule}
-                stats={monthStats}
-                rates={state.rates}
-                alarmOffset={state.alarmOffset}
-                hideIncome={state.hideIncome}
-                notifPermission={notifPerm}
-                notifStatusText={notifStatusText}
-                onAlarmOffsetChange={(minutes) =>
-                  setState((prev) => ({ ...prev, alarmOffset: minutes }))
-                }
-                onToggleHideIncome={() =>
-                  setState((prev) => ({ ...prev, hideIncome: !prev.hideIncome }))
-                }
-                onRequestNotification={handleRequestNotification}
-                onTestNotification={handleTestNotification}
-                onOpenDay={(ds) => setDayModalDate(ds)}
-              />
-            </div>
-          </React.Fragment>
+          <div key="view-agenda" className="view-enter" style={{ width: '100%' }}>
+            <AgendaView
+              year={year}
+              month={month}
+              monthDir={monthDir}
+              schedule={state.schedule}
+              stats={monthStats}
+              rates={state.rates}
+              hideIncome={state.hideIncome}
+              bg={state.bg}
+              wallpaperGallery={wallpaperGallery}
+              onToggleHideIncome={() =>
+                setState((prev) => ({ ...prev, hideIncome: !prev.hideIncome }))
+              }
+              onPrevMonth={handlePrevMonth}
+              onNextMonth={handleNextMonth}
+              onGoToday={handleGoToday}
+              onClearMonth={handleClearMonth}
+              onOpenDay={(ds) => setDayModalDate(ds)}
+            />
+          </div>
         )}
 
         {view === 'annual' && (
@@ -1426,8 +1489,11 @@ export default function App() {
             <SettingsView
             year={year}
             month={month}
+            theme={theme}
+            onThemeChange={setTheme}
             presets={state.presets}
             onUpdatePresetTime={handleUpdatePresetTime}
+            onUpdatePreset={handleUpdatePreset}
             onAddPreset={handleAddPreset}
             onDeletePreset={handleDeletePreset}
             onSyncPresetsToMonth={handleSyncPresetsToMonth}
@@ -1452,6 +1518,15 @@ export default function App() {
             onRatesChange={(next: PayRates) =>
               setState((prev) => ({ ...prev, rates: next }))
             }
+            alarmOffset={state.alarmOffset}
+            notifPermission={notifPerm}
+            notifStatusText={notifStatusText}
+            onAlarmOffsetChange={(minutes) =>
+              setState((prev) => ({ ...prev, alarmOffset: minutes }))
+            }
+            onRequestNotification={handleRequestNotification}
+            onTestNotification={handleTestNotification}
+            onExportCsv={handleExportCsvClick}
             onExportIcsMonth={handleExportIcsMonth}
             onExportIcsYear={handleExportIcsYear}
             onImportIcs={handleImportIcs}
@@ -1477,7 +1552,7 @@ export default function App() {
         record={
           dayModalDate
             ? getDayRecord(state.schedule, dayModalDate)
-            : { shifts: [], note: '', checklist: [], reminder: 'default' }
+            : { shifts: [], note: '', checklist: [], reminder: 'default', dailyExtras: [] }
         }
         presets={state.presets}
         defaultWard={state.profile.ward}

@@ -2,7 +2,7 @@
 
 > เอกสารอ้างอิงกลางสำหรับโปรเจกต์ **PhayabanShift** (Personal Nurse Shift Scheduler PWA)  
 > ใช้สำหรับอ้างอิงโครงสร้างโค้ด, Data Schema, Design System, กฎเหล็กห้ามทำพัง (Critical Invariants) และขั้นตอน Release ในทุกรอบที่มีการอัปเดต  
-> **Last Updated**: 2026-12-14 (Latest commit: `f280d53`)
+> **Last Updated**: 2026-12-30 (PhayabanShift v5 Redesign)
 
 ---
 
@@ -10,13 +10,13 @@
 
 | หัวข้อ | รายละเอียด |
 | :--- | :--- |
-| **ชื่อแอป** | **PhayabanShift** (`phayabanshift` v4.0.0) |
+| **ชื่อแอป** | **PhayabanShift** (`phayabanshift` v5.0.0) |
 | **โฟลเดอร์โค้ด** | `/Users/eb260901/.gemini/antigravity/scratch/nurse-shift-scheduler` |
 | **GitHub Repo** | `https://github.com/pomelooooooo/PhayabanShift` (branch: `main`) |
 | **Production URL** | `https://phayabanshift.vercel.app/` (Auto-deploy เมื่อ push ขึ้น `main`) |
-| **Tech Stack** | React 18.3 + TypeScript 5.7 + Vite 5.4 + `lucide-react` + `motion` (`motion/react`) |
-| **Design System** | Apple iOS 26 Pastel Liquid Glass (Light + Dark Mode, 6 Pastel Themes + Custom WCAG Color) |
-| **PWA & Offline** | Service Worker (`public/sw.js` — `nurseshift-cache-v5`), Web Manifest, LocalStorage + IndexedDB v2 |
+| **Tech Stack** | React 18.3 + TypeScript 5.7 + Vite 5.4 + `lucide-react` + `motion` (`motion/react`) + `@supabase/supabase-js` |
+| **Design System** | PhayabanShift v5 — 2-Tier Apple iOS 26 Pastel Liquid Glass (90–94% crisp data surfaces + frosted floating chrome, `IBM Plex Sans Thai` + `tabular-nums`, Light + Dark Mode, 6 Pastel Themes + Custom WCAG Color) |
+| **PWA & Offline** | Service Worker (`public/sw.js` — `nurseshift-cache-v7`), Web Manifest, LocalStorage + IndexedDB v2 + Supabase Offline-First Cloud Sync |
 
 ### คำสั่งหลัก (macOS Environment)
 > **หมายเหตุ**: `node`/`npm` อยู่ที่ `/usr/local/bin` และ `git` อยู่ที่ `/opt/homebrew/bin` — ในบาง shell session ต้อง export PATH ก่อนรัน
@@ -47,11 +47,11 @@ nurse-shift-scheduler/
 ├── package.json                      # react 18, vite 5, typescript, lucide-react, motion
 ├── public/
 │   ├── manifest.webmanifest          # PWA manifest (standalone, theme_color #fce8ec)
-│   ├── sw.js                         # Service Worker (CACHE_NAME = 'nurseshift-cache-v5')
-│   ├── apple-touch-icon.png          # 180×180 PNG (จำเป็นสำหรับ iOS Home Screen)
+│   ├── sw.js                         # Service Worker (CACHE_NAME = 'nurseshift-cache-v7')
+│   ├── apple-touch-icon.png          # 180×180 PNG (จำเป็นสำหรับ iOS Home Screen — 3D Liquid Glass Heart + Nurse Cap)
 │   └── icons/
-│       ├── icon-192.png / 512.png    # PNG app icons (ใช้ใน LoadingSplash & PWA)
-│       ├── icon-192.svg / 512.svg / icon-maskable.svg
+│       ├── icon-192.png / 512.png    # PNG app icons (3D Liquid Glass Heart + Nurse Cap ใช้ใน Favicon, LoadingSplash, Notifications & PWA)
+│       ├── icon-maskable-512.png     # 512×512 Opaque Maskable PNG สำหรับ Android Adaptive Icons
 │       └── avatars/                  # 6 Studio Kawaii Avatars (220×220 JPG)
 │           ├── kitty.jpg             # Ribbon Kitty
 │           ├── melody.jpg            # Pink Bunny
@@ -78,18 +78,19 @@ nurse-shift-scheduler/
     │   └── animations.css            # Spring tokens, view/calendar/modal transitions, Orbital Splash, Circular Reveal, Motion CSS
     └── components/
         ├── LoadingSplash.tsx         # 1.6s Zero-Text Orbital 6-Avatar Cascade + Center App Icon + Circular Portal Reveal
-        ├── HeaderNav.tsx             # Floating Topbar + Mobile Bottom Tab Bar (layoutId="nav-active-capsule") + Theme Popover
-        ├── CalendarView.tsx          # Monthly grid, swipe month (drag="x"), sliding brush pill, quick-paint & drag-paint, BgLayer
-        ├── AgendaView.tsx            # List view of shifts per month + BgLayer
-        ├── AnnualView.tsx            # 12-month SVG bar chart, KPI cards, AnimatedNumber, mobile/desktop summary
-        ├── SidePanel.tsx             # Next shift countdown, Notification settings (GlassSelect), Monthly Payslip summary
-        ├── SettingsView.tsx          # Shift presets + custom shift rates, Wallpaper studio (pan/zoom/fit), Avatar studio (resize/crop), Profile & Extra Pay items, ICS/JSON
+        ├── HeaderNav.tsx             # Floating Topbar + Mobile Bottom Tab Bar (layoutId="nav-active-capsule") + Overflow (⋯) + Theme Popover
+        ├── CalendarView.tsx          # Monthly grid, Fatigue Risk Top Banner (1-tap jump), swipe month (drag="x"), sliding brush pill, quick-paint, +฿ indicator, BgLayer
+        ├── AgendaView.tsx            # รายการเวรและรายได้: Monthly Income Slip + Annual Comparison + 6-type shift count grid + daily list with per-day +฿ earnings + BgLayer
+        ├── AnnualView.tsx            # Compact year switcher, hero annual income card, interactive 12-month bar chart, collapsible formula, annual shift ratio list
+        ├── SidePanel.tsx             # 2-card compact summary: Next shift countdown + 1-tap reminder drawer, Monthly Net Income hero with link to Tab 2
+        ├── SettingsView.tsx          # Clean Settings Hub: Profile summary -> ThemeCustomizeView, Cloud Sync, compact Shift/Salary lists with Portal Edit Sheets, expandable Notif/ICS/Backup drawers
+        ├── ThemeCustomizeView.tsx    # Dedicated Sub-View (auto-save): 6 Pastel Themes + Dark Mode + Custom WCAG Color, Kawaii Avatar Studio + Name/Ward/Position, full Background Studio
         ├── BgLayer.tsx               # Reusable responsive background renderer (cover/contain, 40–250% scale, posX/posY)
         ├── ImageAdjustModal.tsx      # Liquid Glass image resize/zoom/pan/rotate modal (drag, pinch-to-zoom, wheel, slider)
-        ├── AuthModal.tsx             # Liquid Glass Login / Sign Up / Reset Password modal (Supabase Auth)
+        ├── AuthModal.tsx             # Liquid Glass Login / Sign Up / Google OAuth / Reset Password modal (Supabase Auth)
         ├── SyncConflictModal.tsx     # Zero-data-loss Merge / Cloud / Local conflict resolver modal
-        ├── DayDetailModal.tsx        # iOS pull-to-dismiss bottom sheet, shift editor, TimePicker, GlassSelect, Fluid Checklist
-        ├── PatternModal.tsx          # Repeating shift pattern filler (preserves notes/checklists/reminders), 7-col day picker
+        ├── DayDetailModal.tsx        # iOS pull-to-dismiss bottom sheet, 3-col shift toggle, TimePicker + quick time chips, Daily Extra Income (+฿), Note, Reminder, Fluid Checklist
+        ├── PatternModal.tsx          # Repeating shift pattern filler with Multi-Duration Loop (endOfMonth / 14 / 30 / 90 days across month boundaries), preserves notes/checklists/dailyExtras/reminders
         ├── GlassSelect.tsx           # Reusable 2026 Liquid Glass Select (Desktop Popover + Mobile Pull-to-Dismiss Sheet)
         ├── TimePicker.tsx            # Custom Liquid Glass 15-min time selector (00/15/30/45 + quick times + custom minute)
         ├── AnimatedNumber.tsx        # Spring rolling number ticker (useSpring + useTransform) + privacy mask
@@ -140,8 +141,12 @@ export interface PayRates {
   - `payBase = baseSalary + fixedAllowance`
   - `payShift = (morningCount × morning) + (afternoonCount × afternoon) + (nightCount × night) + sum(customShiftPay)`
   - `payOT = otUnit === 'shift' ? (otCount × ot) : (otHrs × ot)`
-  - `payTotal = payBase + payShift + payOT + payExtraIncome - payDeduction`
-- **Sanitization**: ทุกการโหลดและกู้คืน JSON Backup ผ่าน `sanitizePayRates()` ใน [storage.ts](file:///Users/eb260901/.gemini/antigravity/scratch/nurse-shift-scheduler/src/utils/storage.ts) เพื่อให้ไฟล์สำรองเวอร์ชันเก่ากู้คืนได้โดยไม่พัง
+  - `payTotal = payBase + payShift + payOT + payDailyExtra + payExtraIncome - payDeduction`
+- **ฟิลด์ใหม่ใน v5 (Optional & Backward-Compatible)**:
+  - `DayRecord.dailyExtras?: DailyExtraItem[]` — รายได้อื่นๆ รายวัน (`{ id, label, amount }`) เช่น ขึ้นเวรแทน, รับจ๊อบนอก, ค่าเดินทาง (รวมเข้าทั้งสลิปรายเดือน สถิติรายปี และแสดง `+฿` บนปฏิทิน/รายการ)
+  - `UserProfile.position?: string` — ตำแหน่งงาน (เช่น พยาบาลวิชาชีพ)
+  - `LoopDurationMode = 'endOfMonth' | '14days' | '30days' | '90days'` — วนลูปเวรข้ามเดือนได้สูงสุด 90 วัน
+- **Sanitization**: ทุกการโหลดและกู้คืน JSON Backup ผ่าน `sanitizePayRates()` ใน [storage.ts](file:///Users/eb260901/.gemini/antigravity/scratch/nurse-shift-scheduler/src/utils/storage.ts) และ `getDayRecord()` ใน [schedule.ts](file:///Users/eb260901/.gemini/antigravity/scratch/nurse-shift-scheduler/src/utils/schedule.ts) เพื่อให้ไฟล์สำรองเวอร์ชันเก่ากู้คืนได้โดยไม่พัง
 
 ---
 
@@ -224,4 +229,6 @@ export interface PayRates {
 - `f280d53`: ปรับความสมมาตร Mobile UI Layout ครบทั้ง 9 จุด (คู่เวลาเริ่ม–จบ 50/50 แถวเดียว, Grid ปุ่ม/ฟอร์มสมมาตร) และเพิ่มเอกสาร `PROJECT_KNOWLEDGE.md`
 - `ec15681`: เพิ่มระบบปรับขนาด ย่อ–ขยาย จัดตำแหน่ง และหมุนรูปอัปโหลดจากอุปกรณ์ (`ImageAdjustModal.tsx`, `BgLayer.tsx`) ทั้งพื้นหลังปฏิทินและรูปโปรไฟล์
 - `2b9b016`: อัปเดต `README.md` พร้อมภาพหน้าจอจริง 7 มุมมองและคู่มือการใช้งาน
-- **Local (Uncommitted)**: เพิ่มระบบ Login & Cloud Sync (Supabase Auth + `public.user_schedules` + Private Bucket `user-media` + Zero-Data-Loss Migration & `SyncConflictModal`)
+- `fc638c4`: เพิ่มระบบ Login (Email/Password + Google OAuth) & Cloud Sync (Supabase Auth + `public.user_schedules` + Private Bucket `user-media` + Zero-Data-Loss Migration & `SyncConflictModal`)
+- `be121c2`: อัปเดต `README.md` พร้อมภาพหน้าจอ 11 มุมมองและ Mermaid diagrams อธิบาย flow การใช้งาน
+- **v5 Redesign**: ออกแบบ UI/UX ใหม่ทั้งแอปสไตล์ Editorial × 2-Tier iOS 26 Pastel Liquid Glass (`IBM Plex Sans Thai`, `sw.js` v7, ไอคอนแอป 3D Liquid Glass หัวใจ+หมวกพยาบาลใหม่ครบทุกขนาด) — เพิ่ม Top Fatigue Alert Banner, รายได้อื่นๆ รายวัน (`dailyExtras`), วนลูปเวรข้ามเดือน 14/30/90 วัน, หน้าสลิปและรายการเวรโฉมใหม่ (`AgendaView`), หน้าสถิติปีแบบ Interactive Bar Chart (`AnnualView`), หน้า Settings Hub + `ThemeCustomizeView` (แก้ไข/ลบเวรได้ครบทุกประเภท พร้อม 14 ไอคอน + Emoji/อัปโหลดไอคอนเอง), และปรับ animation ปิด Modal ทั้งแอปให้คุมด้วย `motion/react` ลื่น 60fps ไม่กระตุก
