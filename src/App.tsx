@@ -96,6 +96,7 @@ export default function App() {
   const [state, setState] = useState<AppState>(() => loadAppState());
   const [theme, setTheme] = useState<ThemeConfig>(() => loadThemeConfig());
   const [view, setView] = useState<ViewMode>('calendar');
+  const [settingsResetKey, setSettingsResetKey] = useState<number>(0);
   const [year, setYear] = useState<number>(now.getFullYear());
   const [month, setMonth] = useState<number>(now.getMonth());
   const [monthDir, setMonthDir] = useState<'next' | 'prev' | 'none'>('none');
@@ -1366,7 +1367,12 @@ export default function App() {
       <div className="app-shell">
       <HeaderNav
         view={view}
-        onViewChange={setView}
+        onViewChange={(nextView) => {
+          if (nextView === 'settings' && view === 'settings') {
+            setSettingsResetKey((k) => k + 1);
+          }
+          setView(nextView);
+        }}
         profile={state.profile}
         avatarGallery={avatarGallery}
         theme={theme}
@@ -1489,6 +1495,7 @@ export default function App() {
             <SettingsView
             year={year}
             month={month}
+            resetSubViewSignal={settingsResetKey}
             theme={theme}
             onThemeChange={setTheme}
             presets={state.presets}

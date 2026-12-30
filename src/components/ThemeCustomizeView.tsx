@@ -147,19 +147,20 @@ export const ThemeCustomizeView: React.FC<ThemeCustomizeViewProps> = ({
 
   return (
     <section className="v5-customize-page view-enter" aria-label="ปรับแต่งธีม Avatar และพื้นหลัง">
-      {/* Sub-view Header */}
+      {/* Sticky Sub-view Header — stays visible while scrolling so Back is always 1 tap away */}
       <div className="v5-subview-header glass-card">
         <div className="v5-subview-left">
           <button
             type="button"
-            className="btn-icon"
+            className="btn btn-soft btn-sm v5-back-pill"
             onClick={onBack}
             aria-label="กลับไปหน้าตั้งค่า"
-            title="กลับ"
+            title="กลับไปหน้าตั้งค่า"
           >
-            <ArrowLeft size={18} />
+            <ArrowLeft size={15} aria-hidden="true" />
+            <span>กลับ</span>
           </button>
-          <div>
+          <div className="v5-subview-heading">
             <h2 className="v5-subview-title">ธีม Avatar และพื้นหลัง</h2>
             <p className="card-sub">บันทึกอัตโนมัติทันที · สวยคมชัดทั้งโหมดสว่างและมืด</p>
           </div>

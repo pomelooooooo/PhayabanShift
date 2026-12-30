@@ -55,6 +55,7 @@ export interface SettingsViewProps {
   year: number;
   month: number;
   initialSubView?: 'hub' | 'customize';
+  resetSubViewSignal?: number;
   theme: ThemeConfig;
   onThemeChange: (next: ThemeConfig) => void;
 
@@ -152,6 +153,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   year,
   month,
   initialSubView = 'hub',
+  resetSubViewSignal = 0,
   theme,
   onThemeChange,
   presets,
@@ -203,6 +205,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setSubView(next);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
+
+  useEffect(() => {
+    if (resetSubViewSignal > 0) {
+      setSubView('hub');
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [resetSubViewSignal]);
 
   // Accordion panels for bottom utility groups
   const [openDrawer, setOpenDrawer] = useState<'none' | 'notif' | 'ics' | 'backup'>('none');
@@ -597,10 +606,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="v5-hub-actions">
                     <button
                       type="button"
-                      className="btn-icon btn-icon-xs"
+                      className="btn-icon btn-icon-xs v5-edit-btn"
                       onClick={() => setEditingPresetId(p.id)}
                       aria-label={`แก้ไขเวร ${p.label}`}
-                      title="แก้ไขชื่อ สี เวลา และค่าเวร"
+                      title="แก้ไขชื่อ ไอคอน สี เวลา และค่าเวร"
                     >
                       <Pencil size={14} />
                     </button>
@@ -667,7 +676,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <strong className="v5-money-inline">{fmtMoney(rates.baseSalary)}</strong>
                 <button
                   type="button"
-                  className="btn-icon btn-icon-xs"
+                  className="btn-icon btn-icon-xs v5-edit-btn"
                   onClick={() => {
                     setSalaryDraft(String(rates.baseSalary || ''));
                     setSalarySheetOpen('base');
@@ -688,7 +697,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <strong className="v5-money-inline">{fmtMoney(rates.fixedAllowance)}</strong>
                 <button
                   type="button"
-                  className="btn-icon btn-icon-xs"
+                  className="btn-icon btn-icon-xs v5-edit-btn"
                   onClick={() => {
                     setSalaryDraft(String(rates.fixedAllowance || ''));
                     setSalarySheetOpen('fixed');
