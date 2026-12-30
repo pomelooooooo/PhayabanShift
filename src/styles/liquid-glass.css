@@ -4411,10 +4411,29 @@ textarea:focus-visible {
   width: 100%;
   max-width: 500px;
   max-height: 88vh;
-  overflow-y: auto;
+  overflow: hidden;
   border-radius: var(--r-lg);
   display: flex;
   flex-direction: column;
+}
+.modal-sheet > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.modal-sheet .modal-head,
+.modal-sheet .modal-footer,
+.modal-sheet .modal-sheet-handle-area {
+  flex-shrink: 0;
+}
+.modal-sheet .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 .day-detail-modal {
   max-width: 540px;

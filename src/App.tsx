@@ -714,8 +714,14 @@ export default function App() {
     setMonth(dt.getMonth());
   };
 
-  const handleSaveDayRecord = (dateStr: string, record: DayRecord) => {
-    pushUndo(state.schedule);
+  const handleSaveDayRecord = (
+    dateStr: string,
+    record: DayRecord,
+    options?: { silent?: boolean; skipUndo?: boolean }
+  ) => {
+    if (!options?.skipUndo) {
+      pushUndo(stateRef.current.schedule);
+    }
     setState((prev) => {
       const nextSchedule = { ...prev.schedule };
       const isEmpty =
@@ -731,7 +737,9 @@ export default function App() {
       }
       return { ...prev, schedule: nextSchedule };
     });
-    showToast('บันทึกข้อมูลวันเรียบร้อยแล้ว');
+    if (!options?.silent) {
+      showToast('บันทึกข้อมูลวันเรียบร้อยแล้ว');
+    }
   };
 
   const handleClearDay = (dateStr: string) => {

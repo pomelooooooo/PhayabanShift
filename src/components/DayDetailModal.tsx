@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useDragControls } from 'motion/react';
 import {
   Bell,
@@ -49,7 +49,11 @@ export interface DayDetailModalProps {
   defaultAlarmOffset: number;
   onClose: () => void;
   onNavigateDay: (nextDateStr: string) => void;
-  onSave: (dateStr: string, record: DayRecord) => void;
+  onSave: (
+    dateStr: string,
+    record: DayRecord,
+    options?: { silent?: boolean; skipUndo?: boolean }
+  ) => void;
   onClearDay: (dateStr: string) => void;
   onOpenSettings: () => void;
   onToast?: (msg: string) => void;
@@ -98,6 +102,9 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   const [newExtraLabel, setNewExtraLabel] = useState('');
   const [newExtraAmt, setNewExtraAmt] = useState('');
   const [newTaskText, setNewTaskText] = useState('');
+  const [hasEdited, setHasEdited] = useState(false);
+  const loadedKeyRef = useRef<string>('');
+  const undoPushedKeyRef = useRef<string>('');
   const dragControls = useDragControls();
   const [isMobileSheet, setIsMobileSheet] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth <= 768 : false
@@ -110,7 +117,16 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!isOpen || !dateStr) return;
+    if (!isOpen || !dateStr) {
+      loadedKeyRef.current = '';
+      undoPushedKeyRef.current = '';
+      setHasEdited(false);
+      return;
+    }
+    if (loadedKeyRef.current === dateStr) return;
+    loadedKeyRef.current = dateStr;
+    undoPushedKeyRef.current = '';
+    setHasEdited(false);
     setShifts(record.shifts.map((s) => ({ ...s })));
     setNote(record.note || '');
     setChecklist(record.checklist.map((c) => ({ ...c })));
@@ -120,6 +136,23 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
     setNewExtraAmt('');
     setNewTaskText('');
   }, [isOpen, dateStr, record]);
+
+  const commitLive = (patch: Partial<DayRecord>) => {
+    if (!dateStr) return;
+    const nextRecord: DayRecord = {
+      shifts: patch.shifts ?? shifts,
+      note: patch.note ?? note,
+      checklist: patch.checklist ?? checklist,
+      reminder: patch.reminder !== undefined ? patch.reminder : reminder,
+      dailyExtras: patch.dailyExtras ?? dailyExtras,
+    };
+    const skipUndo = undoPushedKeyRef.current === dateStr;
+    if (!skipUndo) {
+      undoPushedKeyRef.current = dateStr;
+    }
+    setHasEdited(true);
+    onSave(dateStr, nextRecord, { silent: true, skipUndo });
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -160,39 +193,48 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
 
   const handleTogglePresetShift = (presetId: string) => {
     const nextShift = makeShiftFromPreset(presets, presetId, defaultWard);
-    setShifts((prev) => {
-      const existingIdx = prev.findIndex((s) => s.type === presetId);
-      if (existingIdx >= 0) {
-        return prev.filter((_, i) => i !== existingIdx);
-      }
-      if (!nextShift.hasTime) {
-        return [nextShift];
-      }
-      const cleaned = prev.filter((s) => s.hasTime !== false && s.type !== 'off' && s.type !== 'leave');
-      return [...cleaned, nextShift];
-    });
+    const existingIdx = shifts.findIndex((s) => s.type === presetId);
+    let nextShifts: ShiftItem[];
+    if (existingIdx >= 0) {
+      nextShifts = shifts.filter((_, i) => i !== existingIdx);
+    } else if (!nextShift.hasTime) {
+      nextShifts = [nextShift];
+    } else {
+      const cleaned = shifts.filter(
+        (s) => s.hasTime !== false && s.type !== 'off' && s.type !== 'leave'
+      );
+      nextShifts = [...cleaned, nextShift];
+    }
+    setShifts(nextShifts);
+    commitLive({ shifts: nextShifts });
   };
 
   const handleUpdateShift = (idx: number, patch: Partial<ShiftItem>) => {
-    setShifts((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+    const nextShifts = shifts.map((s, i) => (i === idx ? { ...s, ...patch } : s));
+    setShifts(nextShifts);
+    commitLive({ shifts: nextShifts });
   };
 
   const handleRemoveShift = (idx: number) => {
-    setShifts((prev) => prev.filter((_, i) => i !== idx));
+    const nextShifts = shifts.filter((_, i) => i !== idx);
+    setShifts(nextShifts);
+    commitLive({ shifts: nextShifts });
   };
 
   const handleAddDailyExtra = (label: string, amount: number) => {
     const clean = label.trim();
     const num = Math.max(0, Math.round(amount));
     if (!clean || num <= 0) return;
-    setDailyExtras((prev) => [
-      ...prev,
+    const nextExtras: DailyExtraItem[] = [
+      ...dailyExtras,
       {
         id: `dex_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         label: clean,
         amount: num,
       },
-    ]);
+    ];
+    setDailyExtras(nextExtras);
+    commitLive({ dailyExtras: nextExtras });
   };
 
   const handleCustomDailyExtraSubmit = () => {
@@ -204,36 +246,50 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
   };
 
   const handleRemoveDailyExtra = (id: string) => {
-    setDailyExtras((prev) => prev.filter((x) => x.id !== id));
+    const nextExtras = dailyExtras.filter((x) => x.id !== id);
+    setDailyExtras(nextExtras);
+    commitLive({ dailyExtras: nextExtras });
   };
 
   const handleAddChecklist = () => {
     const text = newTaskText.trim();
     if (!text) return;
-    setChecklist((prev) => [
-      ...prev,
+    const nextChecklist: ChecklistItem[] = [
+      ...checklist,
       { id: `chk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text, done: false },
-    ]);
+    ];
+    setChecklist(nextChecklist);
     setNewTaskText('');
+    commitLive({ checklist: nextChecklist });
   };
 
   const handleToggleChecklist = (id: string) => {
-    setChecklist((prev) => prev.map((c) => (c.id === id ? { ...c, done: !c.done } : c)));
+    const nextChecklist = checklist.map((c) => (c.id === id ? { ...c, done: !c.done } : c));
+    setChecklist(nextChecklist);
+    commitLive({ checklist: nextChecklist });
   };
 
   const handleRemoveChecklist = (id: string) => {
-    setChecklist((prev) => prev.filter((c) => c.id !== id));
+    const nextChecklist = checklist.filter((c) => c.id !== id);
+    setChecklist(nextChecklist);
+    commitLive({ checklist: nextChecklist });
   };
 
-  const handleSave = () => {
-    if (!dateStr) return;
-    onSave(dateStr, {
-      shifts,
-      note: note.trim(),
-      checklist,
-      reminder,
-      dailyExtras,
-    });
+  const handleDoneAndClose = () => {
+    if (dateStr && hasEdited) {
+      const skipUndo = undoPushedKeyRef.current === dateStr;
+      onSave(
+        dateStr,
+        {
+          shifts,
+          note: note.trim(),
+          checklist,
+          reminder,
+          dailyExtras,
+        },
+        { silent: false, skipUndo }
+      );
+    }
     onClose();
   };
 
@@ -577,7 +633,11 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
                   className="input-field note-textarea"
                   rows={2}
                   value={note}
-                  onChange={(e) => setNote(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNote(val);
+                    commitLive({ note: val });
+                  }}
                   placeholder="บันทึกการส่งเวร นัดประชุม แลกเวร หรือเรื่องสำคัญวันนี้..."
                 />
               </div>
@@ -591,7 +651,11 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
                 <GlassSelect
                   id="day-reminder-select"
                   value={String(reminder)}
-                  onChange={(val) => setReminder(val === 'default' ? 'default' : Number(val) || 0)}
+                  onChange={(val) => {
+                    const nextRem: DayReminderValue = val === 'default' ? 'default' : Number(val) || 0;
+                    setReminder(nextRem);
+                    commitLive({ reminder: nextRem });
+                  }}
                   icon={<Bell size={14} />}
                   title="แจ้งเตือนเฉพาะวันนี้"
                   options={REMINDER_OPTIONS.map((opt) => ({
@@ -713,8 +777,8 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
                 <button type="button" className="btn btn-ghost" onClick={onClose}>
                   ปิด
                 </button>
-                <button type="button" className="btn btn-primary" onClick={handleSave}>
-                  บันทึกเวลา
+                <button type="button" className="btn btn-primary" onClick={handleDoneAndClose}>
+                  {hasEdited ? 'บันทึกแล้ว · เสร็จสิ้น' : 'เสร็จสิ้น'}
                 </button>
               </div>
             </div>
