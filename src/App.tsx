@@ -91,6 +91,51 @@ function cloneSchedule(schedule: ScheduleMap): ScheduleMap {
   return JSON.parse(JSON.stringify(schedule)) as ScheduleMap;
 }
 
+function propagatePresetToSchedule(
+  schedule: ScheduleMap,
+  oldPreset: ShiftPreset,
+  nextPreset: ShiftPreset
+): ScheduleMap {
+  let changed = false;
+  const nextSchedule: ScheduleMap = { ...schedule };
+  for (const ds of Object.keys(nextSchedule)) {
+    const rec = nextSchedule[ds];
+    if (!rec || !Array.isArray(rec.shifts) || rec.shifts.length === 0) continue;
+    if (!rec.shifts.some((s) => s.type === nextPreset.id)) continue;
+
+    changed = true;
+    nextSchedule[ds] = {
+      ...rec,
+      shifts: rec.shifts.map((s) => {
+        if (s.type !== nextPreset.id) return s;
+        let nextStart = s.start;
+        let nextEnd = s.end;
+        if (!nextPreset.hasTime) {
+          nextStart = '';
+          nextEnd = '';
+        } else if (!oldPreset.hasTime) {
+          nextStart = nextPreset.start;
+          nextEnd = nextPreset.end;
+        } else {
+          if (!s.start || s.start === oldPreset.start) nextStart = nextPreset.start;
+          if (!s.end || s.end === oldPreset.end) nextEnd = nextPreset.end;
+        }
+        return {
+          ...s,
+          label: nextPreset.label,
+          short: nextPreset.short,
+          colorKey: nextPreset.colorKey,
+          icon: nextPreset.icon,
+          hasTime: nextPreset.hasTime,
+          start: nextStart,
+          end: nextEnd,
+        };
+      }),
+    };
+  }
+  return changed ? nextSchedule : schedule;
+}
+
 export default function App() {
   const now = new Date();
   const [state, setState] = useState<AppState>(() => loadAppState());
@@ -497,6 +542,48 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [view]);
 
+  // One-time startup reconciliation: align existing shifts' display identity
+  // (label/short/colorKey/icon/hasTime) with their current preset definitions
+  useEffect(() => {
+    setState((prev) => {
+      const presetMap = new Map(prev.presets.map((p) => [p.id, p]));
+      let changed = false;
+      const nextSchedule: ScheduleMap = { ...prev.schedule };
+      for (const ds of Object.keys(nextSchedule)) {
+        const rec = nextSchedule[ds];
+        if (!rec || !Array.isArray(rec.shifts) || rec.shifts.length === 0) continue;
+        let rowChanged = false;
+        const nextShifts = rec.shifts.map((s) => {
+          const p = presetMap.get(s.type);
+          if (!p) return s;
+          const needUpdate =
+            s.label !== p.label ||
+            s.short !== p.short ||
+            s.colorKey !== p.colorKey ||
+            s.icon !== p.icon ||
+            Boolean(s.hasTime !== false) !== p.hasTime;
+          if (!needUpdate) return s;
+          rowChanged = true;
+          return {
+            ...s,
+            label: p.label,
+            short: p.short,
+            colorKey: p.colorKey,
+            icon: p.icon,
+            hasTime: p.hasTime,
+            start: p.hasTime ? s.start || p.start : '',
+            end: p.hasTime ? s.end || p.end : '',
+          };
+        });
+        if (rowChanged) {
+          changed = true;
+          nextSchedule[ds] = { ...rec, shifts: nextShifts };
+        }
+      }
+      return changed ? { ...prev, schedule: nextSchedule } : prev;
+    });
+  }, []);
+
   // Persist AppState to localStorage, refresh shift notification, and debounced cloud sync
   useEffect(() => {
     saveAppState(state);
@@ -825,12 +912,16 @@ export default function App() {
     field: 'start' | 'end',
     value: string
   ) => {
-    setState((prev) => ({
-      ...prev,
-      presets: prev.presets.map((p) =>
-        p.id === presetId ? { ...p, [field]: value } : p
-      ),
-    }));
+    setState((prev) => {
+      const oldPreset = prev.presets.find((p) => p.id === presetId);
+      if (!oldPreset) return prev;
+      const nextPreset: ShiftPreset = { ...oldPreset, [field]: value };
+      return {
+        ...prev,
+        presets: prev.presets.map((p) => (p.id === presetId ? nextPreset : p)),
+        schedule: propagatePresetToSchedule(prev.schedule, oldPreset, nextPreset),
+      };
+    });
   };
 
   const handleUpdatePreset = (
@@ -839,20 +930,23 @@ export default function App() {
       Pick<ShiftPreset, 'label' | 'short' | 'start' | 'end' | 'hasTime' | 'colorKey' | 'icon'>
     >
   ) => {
-    setState((prev) => ({
-      ...prev,
-      presets: prev.presets.map((p) => {
-        if (p.id !== presetId) return p;
-        const nextHasTime = patch.hasTime !== undefined ? patch.hasTime : p.hasTime;
-        return {
-          ...p,
-          ...patch,
-          hasTime: nextHasTime,
-          start: nextHasTime ? (patch.start ?? (p.start || '08:00')) : '',
-          end: nextHasTime ? (patch.end ?? (p.end || '16:00')) : '',
-        };
-      }),
-    }));
+    setState((prev) => {
+      const oldPreset = prev.presets.find((p) => p.id === presetId);
+      if (!oldPreset) return prev;
+      const nextHasTime = patch.hasTime !== undefined ? patch.hasTime : oldPreset.hasTime;
+      const nextPreset: ShiftPreset = {
+        ...oldPreset,
+        ...patch,
+        hasTime: nextHasTime,
+        start: nextHasTime ? (patch.start ?? (oldPreset.start || '08:00')) : '',
+        end: nextHasTime ? (patch.end ?? (oldPreset.end || '16:00')) : '',
+      };
+      return {
+        ...prev,
+        presets: prev.presets.map((p) => (p.id === presetId ? nextPreset : p)),
+        schedule: propagatePresetToSchedule(prev.schedule, oldPreset, nextPreset),
+      };
+    });
   };
 
   const handleAddPreset = (
