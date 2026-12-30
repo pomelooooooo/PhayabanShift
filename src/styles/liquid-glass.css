@@ -3118,31 +3118,30 @@ textarea:focus-visible {
    ========================================================================== */
 @media (max-width: 768px) {
   .app-shell {
-    padding-top: env(safe-area-inset-top);
     padding-bottom: calc(84px + env(safe-area-inset-bottom));
   }
 
   /* Full-bleed frosted pastel top status-bar scrim strictly behind Dynamic Island / Notch
-     and the top gap above .topbar — never spills down to blur page content */
+     and the 6px top gap above .topbar — never spills down to blur page content */
   .app-shell::before {
     content: '';
     position: fixed;
     top: 0;
     left: 0;
     right: 0;
-    height: calc(env(safe-area-inset-top) + 14px);
+    height: calc(env(safe-area-inset-top) + 8px);
     z-index: 35;
     pointer-events: none;
     background: linear-gradient(
       to bottom,
       color-mix(in srgb, var(--accent) 22%, var(--bg)) 0%,
-      color-mix(in srgb, var(--bg) 92%, transparent) 68%,
+      color-mix(in srgb, var(--bg) 92%, transparent) 72%,
       transparent 100%
     );
     backdrop-filter: blur(12px) saturate(140%);
     -webkit-backdrop-filter: blur(12px) saturate(140%);
-    -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 62%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 68%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 68%, transparent 100%);
   }
 
   :root[data-mode="dark"] .app-shell::before {
@@ -3157,8 +3156,8 @@ textarea:focus-visible {
   /* ::before blur on .topbar so position:fixed bottom .segmented works natively! */
   .topbar {
     position: sticky;
-    top: calc(env(safe-area-inset-top) + 10px);
-    margin: 10px 12px 0;
+    top: calc(env(safe-area-inset-top) + 6px);
+    margin: 6px 12px 0;
     padding: 9px 12px;
     border-radius: 20px;
     gap: 6px;
@@ -3257,17 +3256,17 @@ textarea:focus-visible {
   /* Viewport-safe Theme Popover */
   .popover {
     position: fixed;
-    top: calc(78px + env(safe-area-inset-top));
+    top: calc(70px + env(safe-area-inset-top));
     right: 12px;
     left: auto;
     width: min(290px, calc(100vw - 24px));
   }
 
-  /* Main Layout — comfortable breathing space below floating topbar on mobile */
+  /* Main Layout — crisp breathing space below floating topbar on mobile */
   .main-layout {
     grid-template-columns: minmax(0, 1fr);
-    padding: 16px 12px 24px;
-    gap: 14px;
+    padding: 12px 12px 24px;
+    gap: 12px;
   }
   .side-col {
     position: static;
@@ -7897,7 +7896,7 @@ label.ios-switch input:checked + .ios-switch-track::after {
 }
 @media (max-width: 768px) {
   .v5-subview-header {
-    top: calc(env(safe-area-inset-top) + 78px);
+    top: calc(env(safe-area-inset-top) + 70px);
     padding: 9px 11px;
   }
   .v5-subview-heading .card-sub {
