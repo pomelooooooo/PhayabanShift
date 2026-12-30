@@ -763,28 +763,72 @@ export default function App() {
     showToast(`ล้างเวรเดือน${THAI_MONTHS[month]}แล้ว (กดย้อนกลับได้)`);
   };
 
-  // Paint single day in brush mode
+  // Paint single day in brush mode (supports stacking multiple shifts/day & tap-again toggle)
   const handlePaintDay = useCallback(
-    (dateStr: string, brushId: string) => {
-      pushUndo(stateRef.current.schedule);
-      setState((prev) => {
-        const nextSchedule = { ...prev.schedule };
-        const existing = getDayRecord(nextSchedule, dateStr);
-        if (brushId === 'erase') {
+    (dateStr: string, brushId: string, mode: 'toggle' | 'add' | 'remove' = 'toggle') => {
+      const current = stateRef.current;
+      const existingNow = getDayRecord(current.schedule, dateStr);
+
+      if (brushId === 'erase') {
+        if (existingNow.shifts.length === 0) return;
+        pushUndo(current.schedule);
+        setState((prev) => {
+          const nextSchedule = { ...prev.schedule };
+          const existing = getDayRecord(nextSchedule, dateStr);
           if (
             existing.note ||
             existing.checklist.length ||
-            (existing.dailyExtras && existing.dailyExtras.length)
+            (existing.dailyExtras && existing.dailyExtras.length) ||
+            (existing.reminder !== undefined && existing.reminder !== 'default')
           ) {
             nextSchedule[dateStr] = { ...existing, shifts: [] };
           } else {
             delete nextSchedule[dateStr];
           }
+          return { ...prev, schedule: nextSchedule };
+        });
+        return;
+      }
+
+      const alreadyHasNow = existingNow.shifts.some((s) => s.type === brushId);
+      const shouldRemove = mode === 'remove' || (mode === 'toggle' && alreadyHasNow);
+      if (shouldRemove && !alreadyHasNow) return;
+      if (!shouldRemove && alreadyHasNow) return;
+
+      pushUndo(current.schedule);
+      setState((prev) => {
+        const nextSchedule = { ...prev.schedule };
+        const existing = getDayRecord(nextSchedule, dateStr);
+        const alreadyIdx = existing.shifts.findIndex((s) => s.type === brushId);
+
+        let nextShifts = existing.shifts;
+        if (shouldRemove) {
+          nextShifts = existing.shifts.filter((_, i) => i !== alreadyIdx);
         } else {
           const shift = makeShiftFromPreset(prev.presets, brushId, prev.profile.ward);
+          if (shift.hasTime === false) {
+            nextShifts = [shift];
+          } else {
+            const cleaned = existing.shifts.filter(
+              (s) => s.hasTime !== false && s.type !== 'off' && s.type !== 'leave'
+            );
+            nextShifts = [...cleaned, shift];
+          }
+        }
+
+        const isEmpty =
+          nextShifts.length === 0 &&
+          !existing.note.trim() &&
+          existing.checklist.length === 0 &&
+          (!existing.dailyExtras || existing.dailyExtras.length === 0) &&
+          (existing.reminder === undefined || existing.reminder === 'default');
+
+        if (isEmpty) {
+          delete nextSchedule[dateStr];
+        } else {
           nextSchedule[dateStr] = {
             ...existing,
-            shifts: [shift],
+            shifts: nextShifts,
           };
         }
         return { ...prev, schedule: nextSchedule };

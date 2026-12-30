@@ -45,7 +45,7 @@ export interface CalendarViewProps {
   onGoToday: () => void;
   onClearMonth: () => void;
   onOpenDay: (dateStr: string) => void;
-  onPaintDay: (dateStr: string, brush: string) => void;
+  onPaintDay: (dateStr: string, brush: string, mode?: 'toggle' | 'add' | 'remove') => void;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
@@ -68,6 +68,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 }) => {
   const isPaintingRef = useRef(false);
   const lastPaintedRef = useRef<string | null>(null);
+  const dragModeRef = useRef<'add' | 'remove'>('add');
   const [recentPaintedDate, setRecentPaintedDate] = useState<string | null>(null);
   const paintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -131,8 +132,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     e.preventDefault();
     isPaintingRef.current = true;
     lastPaintedRef.current = dateStr;
+    const rec = getDayRecord(schedule, dateStr);
+    const alreadyHas = rec.shifts.some((s) => s.type === activeBrush);
+    const action: 'add' | 'remove' =
+      activeBrush === 'erase' || alreadyHas ? 'remove' : 'add';
+    dragModeRef.current = action;
     triggerPaintPop(dateStr);
-    onPaintDay(dateStr, activeBrush);
+    onPaintDay(dateStr, activeBrush, action);
   };
 
   const handleCellPointerEnter = (dateStr: string) => {
@@ -140,7 +146,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     if (lastPaintedRef.current === dateStr) return;
     lastPaintedRef.current = dateStr;
     triggerPaintPop(dateStr);
-    onPaintDay(dateStr, activeBrush);
+    onPaintDay(dateStr, activeBrush, dragModeRef.current);
   };
 
   const handleCellClick = (dateStr: string) => {
@@ -156,7 +162,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         onOpenDay(dateStr);
       } else {
         triggerPaintPop(dateStr);
-        onPaintDay(dateStr, activeBrush);
+        onPaintDay(dateStr, activeBrush, 'toggle');
       }
     }
   };
@@ -294,7 +300,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <p className="paint-inline-hint">
             {activeBrush === 'select'
               ? 'แตะวันที่เพื่อดูรายละเอียด แก้เวลา หรือเพิ่มรายได้รายวัน'
-              : 'โหมดลงเวรเร็ว: แตะหรือลากผ่านหลายวันเพื่อลงเวรทันที'}
+              : activeBrush === 'erase'
+                ? 'โหมดลบเวร: แตะหรือลากผ่านวันที่ต้องการล้างเวร'
+                : 'โหมดลงเวรเร็ว: แตะหรือลากเพื่อเพิ่มเวร (ลงซ้อนได้หลายเวร/วัน · แตะซ้ำเพื่อเอาออก)'}
           </p>
         </div>
 
