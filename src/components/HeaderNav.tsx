@@ -3,11 +3,14 @@ import { motion } from 'motion/react';
 import {
   BarChart3,
   Calendar,
+  Cloud,
+  CloudOff,
   Download,
   List,
   Moon,
   Palette,
   Printer,
+  RefreshCw,
   Repeat,
   Settings,
   Smartphone,
@@ -15,6 +18,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import type { MediaGalleryItem, ThemeConfig, ThemePresetId, UserProfile, ViewMode } from '../types';
+import type { CloudSyncStatus } from '../utils/cloudSync';
 import { THEME_PRESETS } from '../data/themes';
 import { resolveAvatarSrc } from '../data/avatars';
 
@@ -33,6 +37,10 @@ export interface HeaderNavProps {
   onOpenPattern: () => void;
   onExportCsv: () => void;
   onPrint: () => void;
+  cloudEnabled?: boolean;
+  authEmail?: string | null;
+  syncStatus?: CloudSyncStatus;
+  onOpenAuth?: () => void;
 }
 
 const NAV_TABS: { id: ViewMode; label: string; Icon: React.ComponentType<{ size?: number | string }> }[] = [
@@ -57,6 +65,10 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   onOpenPattern,
   onExportCsv,
   onPrint,
+  cloudEnabled = false,
+  authEmail = null,
+  syncStatus = 'local',
+  onOpenAuth,
 }) => {
   const [themeOpen, setThemeOpen] = useState(false);
   const themeWrapRef = useRef<HTMLDivElement>(null);
@@ -180,6 +192,52 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
             <Smartphone size={14} />
             <span className="hide-xs">ติดตั้งแอป</span>
           </button>
+        )}
+
+        {cloudEnabled && (
+          authEmail ? (
+            <button
+              type="button"
+              className={`cloud-pill status-${syncStatus}`}
+              onClick={() => onViewChange('settings')}
+              title={`บัญชี: ${authEmail} (${
+                syncStatus === 'synced'
+                  ? 'ซิงค์คลาวด์แล้ว'
+                  : syncStatus === 'syncing'
+                    ? 'กำลังซิงค์...'
+                    : syncStatus === 'offline'
+                      ? 'ออฟไลน์ — รอซิงค์'
+                      : 'ซิงค์คลาวด์'
+              })`}
+              aria-label="สถานะการซิงค์คลาวด์"
+            >
+              {syncStatus === 'syncing' ? (
+                <RefreshCw size={13} className="spin-icon" />
+              ) : syncStatus === 'offline' ? (
+                <CloudOff size={13} />
+              ) : (
+                <Cloud size={13} />
+              )}
+              <span className={`cloud-dot dot-${syncStatus}`} />
+              <span className="hide-xs">
+                {syncStatus === 'syncing'
+                  ? 'กำลังซิงค์'
+                  : syncStatus === 'offline'
+                    ? 'รอซิงค์'
+                    : 'ซิงค์แล้ว'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="cloud-pill status-local"
+              onClick={onOpenAuth}
+              title="เข้าสู่ระบบเพื่อซิงค์ข้อมูลข้ามเครื่อง"
+            >
+              <Cloud size={14} />
+              <span className="hide-xs">เข้าสู่ระบบ</span>
+            </button>
+          )
         )}
 
         <button

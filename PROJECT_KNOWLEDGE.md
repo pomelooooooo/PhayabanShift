@@ -66,9 +66,12 @@ nurse-shift-scheduler/
     ├── data/
     │   ├── avatars.ts                # KAWAII_AVATARS, resolveAvatarSrc(), cropAvatarFile() (256×256)
     │   └── themes.ts                 # 6 Pastel Themes, BG_PRESETS, WCAG contrast solver, dynamic <meta theme-color>
+    ├── lib/
+    │   └── supabase.ts               # Supabase client (VITE_SUPABASE_URL + VITE_SUPABASE_PUBLISHABLE_KEY, optional cloud mode)
     ├── utils/
     │   ├── schedule.ts               # DEFAULT_PRESETS, computeMonthStats(), computeAnnualStats(), CSV/ICS/Google Cal
-    │   ├── storage.ts                # LocalStorage, sanitizePayRates(), JSON Backup/Restore, IndexedDB v2 MediaDB
+    │   ├── storage.ts                # LocalStorage, sanitizePayRates(), sanitizeBgConfig(), JSON Backup/Restore, IndexedDB v2 MediaDB
+    │   ├── cloudSync.ts              # Offline-first Supabase sync engine, legacy data detection, smart merge, Storage media sync
     │   └── pwa.ts                    # SW registration, offline detector, Web Notifications scheduler
     ├── styles/
     │   ├── liquid-glass.css          # Design tokens, responsive layout (Phone/iPad/Desktop), controls, GlassSelect, Splash
@@ -83,6 +86,8 @@ nurse-shift-scheduler/
         ├── SettingsView.tsx          # Shift presets + custom shift rates, Wallpaper studio (pan/zoom/fit), Avatar studio (resize/crop), Profile & Extra Pay items, ICS/JSON
         ├── BgLayer.tsx               # Reusable responsive background renderer (cover/contain, 40–250% scale, posX/posY)
         ├── ImageAdjustModal.tsx      # Liquid Glass image resize/zoom/pan/rotate modal (drag, pinch-to-zoom, wheel, slider)
+        ├── AuthModal.tsx             # Liquid Glass Login / Sign Up / Reset Password modal (Supabase Auth)
+        ├── SyncConflictModal.tsx     # Zero-data-loss Merge / Cloud / Local conflict resolver modal
         ├── DayDetailModal.tsx        # iOS pull-to-dismiss bottom sheet, shift editor, TimePicker, GlassSelect, Fluid Checklist
         ├── PatternModal.tsx          # Repeating shift pattern filler (preserves notes/checklists/reminders), 7-col day picker
         ├── GlassSelect.tsx           # Reusable 2026 Liquid Glass Select (Desktop Popover + Mobile Pull-to-Dismiss Sheet)
@@ -98,7 +103,9 @@ nurse-shift-scheduler/
 ### Storage Keys
 - **App State (`localStorage`)**: `nurseshift_personal_v3`
 - **Theme Config (`localStorage`)**: `nurseshift_personal_theme_v3`
+- **Cloud Sync Meta (`localStorage`)**: `nurseshift_sync_meta_v1`, `nurseshift_pre_sync_backup_v1`, `phayabanshift_auth_v1`
 - **Media Gallery (`IndexedDB`)**: DB `nurseshift_media_db` (v2) → Stores: `wallpapers`, `avatars` (เก็บรูปอัปโหลดขนาดใหญ่แยกจาก LocalStorage เพื่อไม่ให้เต็ม 5MB)
+- **Cloud Sync (`Supabase`)**: Project `PhayabanShift` (`aafhymfixpjlkukyyizy`, region `ap-southeast-1`) → ตาราง `public.user_schedules` (RLS) + Private Storage Bucket `user-media` (RLS)
 
 ### โครงสร้างรายได้ (`PayRates`) — Backward Compatible 100%
 ```ts
@@ -215,4 +222,6 @@ export interface PayRates {
 - `5b9963b`: ยกระดับ UI Controls ยุค 2026 — ปุ่ม Pill, Soft-Inset Inputs พร้อม `฿`/หน่วย, `GlassSelect` แทน Native `<select>` ทั้งหมด, iOS 26 Filled-Track Slider
 - `a08ba54`: เพิ่มระบบแก้ไข/เพิ่มค่าเวรทุกประเภท (เวรเช้า, OT `/ชม.`|`/เวร`, เวรสร้างเอง) และค่าอื่นๆ รายเดือน (`+ รายรับ` / `− รายหัก` + Quick Chips + Toggle Switch)
 - `f280d53`: ปรับความสมมาตร Mobile UI Layout ครบทั้ง 9 จุด (คู่เวลาเริ่ม–จบ 50/50 แถวเดียว, Grid ปุ่ม/ฟอร์มสมมาตร) และเพิ่มเอกสาร `PROJECT_KNOWLEDGE.md`
-- **Local (Uncommitted)**: เพิ่มระบบปรับขนาด ย่อ–ขยาย จัดตำแหน่ง และหมุนรูปอัปโหลดจากอุปกรณ์ (`ImageAdjustModal.tsx`, `BgLayer.tsx`) ทั้งพื้นหลังปฏิทิน (40%–250%, เต็มกรอบ/พอดีรูป, ลากบนพรีวิวสด) และรูปโปรไฟล์ (50%–300%, เก็บต้นฉบับใน IndexedDB เพื่อปรับซ้ำได้)
+- `ec15681`: เพิ่มระบบปรับขนาด ย่อ–ขยาย จัดตำแหน่ง และหมุนรูปอัปโหลดจากอุปกรณ์ (`ImageAdjustModal.tsx`, `BgLayer.tsx`) ทั้งพื้นหลังปฏิทินและรูปโปรไฟล์
+- `2b9b016`: อัปเดต `README.md` พร้อมภาพหน้าจอจริง 7 มุมมองและคู่มือการใช้งาน
+- **Local (Uncommitted)**: เพิ่มระบบ Login & Cloud Sync (Supabase Auth + `public.user_schedules` + Private Bucket `user-media` + Zero-Data-Loss Migration & `SyncConflictModal`)

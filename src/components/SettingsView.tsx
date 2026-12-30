@@ -3,9 +3,13 @@ import { motion } from 'motion/react';
 import {
   CalendarPlus,
   Clock,
+  Cloud,
+  CloudOff,
   Crop,
   Download,
   Image as ImageIcon,
+  LogIn,
+  LogOut,
   MapPin,
   Maximize2,
   Minimize2,
@@ -22,6 +26,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import type { CloudSyncStatus } from '../utils/cloudSync';
 import type {
   BgConfig,
   BgFitMode,
@@ -81,6 +86,14 @@ export interface SettingsViewProps {
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
   backupStatus?: { text: string; tone: 'idle' | 'ok' | 'err' };
+
+  cloudEnabled?: boolean;
+  authEmail?: string | null;
+  syncStatus?: CloudSyncStatus;
+  lastSyncedAt?: number;
+  onOpenAuth?: () => void;
+  onManualSync?: () => void;
+  onSignOut?: (clearLocalData: boolean) => void;
 }
 
 const BG_PRESET_ITEMS: { id: string; label: string; isPastel: boolean }[] = [
@@ -135,7 +148,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onExportBackup,
   onImportBackup,
   backupStatus,
+  cloudEnabled = false,
+  authEmail = null,
+  syncStatus = 'local',
+  lastSyncedAt = 0,
+  onOpenAuth,
+  onManualSync,
+  onSignOut,
 }) => {
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [newShort, setNewShort] = useState('');
   const [newStart, setNewStart] = useState('08:00');
@@ -293,8 +314,139 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     return sum + (it.kind === 'deduction' ? -it.amount : it.amount);
   }, 0);
 
+  const fmtLastSynced = (ts: number) => {
+    if (!ts) return 'ยังไม่เคยซิงค์';
+    try {
+      return new Date(ts).toLocaleString('th-TH', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return '';
+    }
+  };
+
   return (
     <section className="settings-page" aria-label="ตั้งค่าระบบและโปรไฟล์">
+      {/* Row 0: Cloud Account & Multi-Device Sync */}
+      {cloudEnabled && (
+        <article className="side-card cloud-sync-card">
+          <div className="card-head">
+            <div className="card-title-row">
+              {syncStatus === 'offline' ? (
+                <CloudOff size={16} className="accent-icon" />
+              ) : (
+                <Cloud size={16} className="accent-icon" />
+              )}
+              <h2 className="card-title">บัญชีผู้ใช้ &amp; ซิงค์คลาวด์ข้ามเครื่อง</h2>
+            </div>
+            <span className="card-sub">
+              {authEmail
+                ? `ซิงค์ล่าสุด: ${fmtLastSynced(lastSyncedAt)}`
+                : 'สำรองตารางเวรและรูปภาพอัตโนมัติ ไม่หายแม้เปลี่ยนมือถือ'}
+            </span>
+          </div>
+
+          {!authEmail ? (
+            <div className="cloud-sync-guest">
+              <p className="cloud-sync-desc">
+                ตอนนี้ข้อมูลถูกเก็บไว้เฉพาะในเครื่องนี้เท่านั้น — เข้าสู่ระบบหรือสมัครสมาชิกเพื่อซิงค์ข้อมูลทั้งหมดในเครื่องนี้ขึ้นคลาวด์อย่างปลอดภัย (<strong>ข้อมูลเดิมในเครื่องไม่หาย</strong>)
+              </p>
+              <button
+                type="button"
+                className="btn-primary cloud-login-btn"
+                onClick={onOpenAuth}
+              >
+                <LogIn size={15} />
+                <span>เข้าสู่ระบบ / สมัครสมาชิก</span>
+              </button>
+            </div>
+          ) : (
+            <div className="cloud-sync-signed">
+              <div className="cloud-account-meta">
+                <div className="cloud-email-row">
+                  <span className={`cloud-dot dot-${syncStatus}`} />
+                  <strong>{authEmail}</strong>
+                  <span className={`cloud-status-badge status-${syncStatus}`}>
+                    {syncStatus === 'syncing'
+                      ? 'กำลังซิงค์...'
+                      : syncStatus === 'synced'
+                        ? 'ซิงค์แล้ว'
+                        : syncStatus === 'offline'
+                          ? 'ออฟไลน์ (รอซิงค์)'
+                          : syncStatus === 'error'
+                            ? 'ซิงค์ไม่สำเร็จ'
+                            : 'พร้อมซิงค์'}
+                  </span>
+                </div>
+                <span className="card-sub">
+                  ซิงค์อัตโนมัติทุกครั้งที่แก้ไขตารางเวร เรทค่าเวร ธีม และรูปภาพ
+                </span>
+              </div>
+
+              <div className="cloud-account-actions">
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  disabled={syncStatus === 'syncing'}
+                  onClick={onManualSync}
+                >
+                  <RefreshCw size={14} className={syncStatus === 'syncing' ? 'spin-icon' : ''} />
+                  <span>ซิงค์ตอนนี้</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost danger"
+                  onClick={() => setConfirmLogoutOpen((v) => !v)}
+                >
+                  <LogOut size={14} />
+                  <span>ออกจากระบบ</span>
+                </button>
+              </div>
+
+              {confirmLogoutOpen && (
+                <div className="cloud-logout-panel">
+                  <span className="cloud-logout-title">
+                    ต้องการเก็บข้อมูลตารางเวรไว้ในเครื่องนี้ด้วยหรือไม่?
+                  </span>
+                  <div className="cloud-logout-btns">
+                    <button
+                      type="button"
+                      className="btn-primary btn-sm"
+                      onClick={() => {
+                        setConfirmLogoutOpen(false);
+                        onSignOut?.(false);
+                      }}
+                    >
+                      ออกจากระบบ (เก็บข้อมูลในเครื่องนี้ไว้)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost danger btn-sm"
+                      onClick={() => {
+                        setConfirmLogoutOpen(false);
+                        onSignOut?.(true);
+                      }}
+                    >
+                      ออกจากระบบและล้างข้อมูลในเครื่องนี้
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      onClick={() => setConfirmLogoutOpen(false)}
+                    >
+                      ยกเลิก
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </article>
+      )}
+
       {/* Row 1: Shift Presets Manager + Calendar Background Studio */}
       <div className="settings-grid">
         {/* Shift Time Presets Manager */}

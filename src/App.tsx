@@ -17,6 +17,7 @@ import { cropAvatarFile, renderAdjustedAvatar } from './data/avatars';
 import {
   compressBgImage,
   compressOriginalAvatar,
+  createDefaultAppState,
   exportBackupJson,
   loadAppState,
   MediaDB,
@@ -59,6 +60,25 @@ import { SettingsView } from './components/SettingsView';
 import { LoadingSplash } from './components/LoadingSplash';
 import { ImageAdjustModal, type WallpaperAdjustResult } from './components/ImageAdjustModal';
 import { resolveBgImageSrc } from './components/BgLayer';
+import { AuthModal } from './components/AuthModal';
+import { SyncConflictModal, type SyncConflictChoice } from './components/SyncConflictModal';
+import { isCloudEnabled, supabase } from './lib/supabase';
+import {
+  type CloudSnapshot,
+  type CloudSyncStatus,
+  countScheduleDays,
+  deleteCloudMediaItem,
+  detectHasRealLocalData,
+  fetchCloudSnapshot,
+  loadSyncMeta,
+  mergeAppStates,
+  pushCloudSnapshot,
+  savePreSyncBackup,
+  saveSyncMeta,
+  syncMediaWithCloud,
+  uploadCloudMediaItem,
+} from './utils/cloudSync';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
 import type { AvatarAdjustState } from './types';
 
 const MAX_UNDO = 30;
@@ -109,9 +129,32 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState<string>('');
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Refs so PWA background scheduler always reads fresh state
+  // Cloud Auth & Sync state
+  const [authUser, setAuthUser] = useState<SupabaseUser | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('local');
+  const [lastSyncedAt, setLastSyncedAt] = useState<number>(() => loadSyncMeta().lastSyncedAt);
+  const [syncConflict, setSyncConflict] = useState<{
+    userId: string;
+    cloud: CloudSnapshot;
+  } | null>(null);
+  const [syncConflictBusy, setSyncConflictBusy] = useState<boolean>(false);
+
+  // Refs so PWA & cloud sync always read fresh state without stale closures
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
+  const themeRef = useRef<ThemeConfig>(theme);
+  themeRef.current = theme;
+  const wallpaperRef = useRef<MediaGalleryItem[]>(wallpaperGallery);
+  wallpaperRef.current = wallpaperGallery;
+  const avatarRef = useRef<MediaGalleryItem[]>(avatarGallery);
+  avatarRef.current = avatarGallery;
+  const authUserRef = useRef<SupabaseUser | null>(authUser);
+  authUserRef.current = authUser;
+  const hasMountedRef = useRef<boolean>(false);
+  const suppressNextSyncRef = useRef<boolean>(false);
+  const syncedUidRef = useRef<string | null>(null);
+  const syncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -122,17 +165,358 @@ export default function App() {
     }, 2600);
   }, []);
 
+  const pushCurrentToCloud = useCallback(
+    async (userId: string, silent = true) => {
+      if (!isCloudEnabled || !supabase) return;
+      if (!checkIsOnline()) {
+        setSyncStatus('offline');
+        return;
+      }
+      setSyncStatus('syncing');
+      try {
+        const ts = await pushCloudSnapshot(
+          userId,
+          stateRef.current,
+          themeRef.current,
+          Date.now()
+        );
+        saveSyncMeta({
+          dirty: false,
+          lastSyncedAt: ts,
+          lastModifiedAt: ts,
+          syncedUserId: userId,
+        });
+        setLastSyncedAt(ts);
+        setSyncStatus('synced');
+        if (!silent) showToast('ซิงค์ข้อมูลขึ้นคลาวด์เรียบร้อย');
+      } catch {
+        setSyncStatus('error');
+        if (!silent) showToast('ซิงค์ไม่สำเร็จ ข้อมูลยังปลอดภัยในเครื่องนี้');
+      }
+    },
+    [showToast]
+  );
+
+  const runInitialCloudSync = useCallback(
+    async (user: SupabaseUser) => {
+      if (!isCloudEnabled || !supabase) return;
+      if (!checkIsOnline()) {
+        setSyncStatus('offline');
+        return;
+      }
+      setSyncStatus('syncing');
+      try {
+        const [localWps, localAvs] = await Promise.all([
+          MediaDB.wallpapers.getAll(),
+          MediaDB.avatars.getAll(),
+        ]);
+        const cloud = await fetchCloudSnapshot(user.id);
+        const meta = loadSyncMeta();
+        const localState = stateRef.current;
+        const localTheme = themeRef.current;
+
+        // Case A: Brand-new cloud account -> upload existing device data automatically
+        if (!cloud) {
+          const ts = await pushCloudSnapshot(user.id, localState, localTheme, Date.now());
+          const syncedMedia = await syncMediaWithCloud(user.id, localWps, localAvs);
+          setWallpaperGallery(syncedMedia.wallpapers);
+          setAvatarGallery(syncedMedia.avatars);
+          saveSyncMeta({
+            dirty: false,
+            lastSyncedAt: ts,
+            lastModifiedAt: ts,
+            syncedUserId: user.id,
+          });
+          setLastSyncedAt(ts);
+          setSyncStatus('synced');
+          showToast('ซิงค์ข้อมูลจากเครื่องนี้ขึ้นคลาวด์เรียบร้อยแล้ว');
+          return;
+        }
+
+        // Case B: Returning session for same user on this device
+        if (meta.syncedUserId === user.id) {
+          if (meta.dirty && meta.lastModifiedAt > cloud.clientUpdatedAt) {
+            const ts = await pushCloudSnapshot(
+              user.id,
+              localState,
+              localTheme,
+              meta.lastModifiedAt
+            );
+            saveSyncMeta({ dirty: false, lastSyncedAt: ts, syncedUserId: user.id });
+            setLastSyncedAt(ts);
+          } else if (cloud.clientUpdatedAt > meta.lastModifiedAt) {
+            savePreSyncBackup(localState, localTheme);
+            suppressNextSyncRef.current = true;
+            setState(cloud.appState);
+            setTheme(cloud.themeConfig);
+            saveSyncMeta({
+              dirty: false,
+              lastModifiedAt: cloud.clientUpdatedAt,
+              lastSyncedAt: Date.now(),
+              syncedUserId: user.id,
+            });
+            setLastSyncedAt(Date.now());
+          } else {
+            saveSyncMeta({ dirty: false, lastSyncedAt: Date.now(), syncedUserId: user.id });
+            setLastSyncedAt(Date.now());
+          }
+          const syncedMedia = await syncMediaWithCloud(user.id, localWps, localAvs);
+          setWallpaperGallery(syncedMedia.wallpapers);
+          setAvatarGallery(syncedMedia.avatars);
+          setSyncStatus('synced');
+          return;
+        }
+
+        // Case C: First login of this account on this device
+        const hasRealLocal = detectHasRealLocalData(localState, localWps, localAvs);
+        if (!hasRealLocal) {
+          savePreSyncBackup(localState, localTheme);
+          suppressNextSyncRef.current = true;
+          setState(cloud.appState);
+          setTheme(cloud.themeConfig);
+          const syncedMedia = await syncMediaWithCloud(user.id, localWps, localAvs);
+          setWallpaperGallery(syncedMedia.wallpapers);
+          setAvatarGallery(syncedMedia.avatars);
+          const nowTs = Date.now();
+          saveSyncMeta({
+            dirty: false,
+            lastModifiedAt: cloud.clientUpdatedAt || nowTs,
+            lastSyncedAt: nowTs,
+            syncedUserId: user.id,
+          });
+          setLastSyncedAt(nowTs);
+          setSyncStatus('synced');
+          showToast('ดึงข้อมูลจากคลาวด์ลงเครื่องนี้เรียบร้อยแล้ว');
+          return;
+        }
+
+        // Both device and cloud have real user data -> ask user safely!
+        setSyncConflict({ userId: user.id, cloud });
+        setSyncStatus('local');
+      } catch {
+        setSyncStatus('error');
+      }
+    },
+    [showToast]
+  );
+
+  const handleResolveSyncConflict = useCallback(
+    async (choice: SyncConflictChoice) => {
+      if (!syncConflict) return;
+      setSyncConflictBusy(true);
+      setSyncStatus('syncing');
+      try {
+        const { userId, cloud } = syncConflict;
+        const localState = stateRef.current;
+        const localTheme = themeRef.current;
+        const [localWps, localAvs] = await Promise.all([
+          MediaDB.wallpapers.getAll(),
+          MediaDB.avatars.getAll(),
+        ]);
+
+        savePreSyncBackup(localState, localTheme);
+
+        let finalState: AppState;
+        let finalTheme: ThemeConfig;
+        if (choice === 'merge') {
+          finalState = mergeAppStates(localState, cloud.appState);
+          finalTheme = cloud.themeConfig;
+        } else if (choice === 'cloud') {
+          finalState = cloud.appState;
+          finalTheme = cloud.themeConfig;
+        } else {
+          finalState = localState;
+          finalTheme = localTheme;
+        }
+
+        suppressNextSyncRef.current = true;
+        setState(finalState);
+        setTheme(finalTheme);
+
+        const ts = await pushCloudSnapshot(userId, finalState, finalTheme, Date.now());
+        const syncedMedia = await syncMediaWithCloud(userId, localWps, localAvs);
+        setWallpaperGallery(syncedMedia.wallpapers);
+        setAvatarGallery(syncedMedia.avatars);
+
+        saveSyncMeta({
+          userModified: true,
+          dirty: false,
+          lastModifiedAt: ts,
+          lastSyncedAt: ts,
+          syncedUserId: userId,
+        });
+        setLastSyncedAt(ts);
+        setSyncStatus('synced');
+        setSyncConflict(null);
+        showToast(
+          choice === 'merge'
+            ? 'รวมข้อมูลทั้ง 2 ฝั่งและซิงค์เรียบร้อยแล้ว'
+            : choice === 'cloud'
+              ? 'ดึงข้อมูลจากคลาวด์ลงเครื่องนี้เรียบร้อยแล้ว'
+              : 'อัปโหลดข้อมูลจากเครื่องนี้ขึ้นคลาวด์เรียบร้อยแล้ว'
+        );
+      } catch {
+        setSyncStatus('error');
+        showToast('เกิดข้อผิดพลาดระหว่างซิงค์ กรุณาลองใหม่อีกครั้ง');
+      } finally {
+        setSyncConflictBusy(false);
+      }
+    },
+    [syncConflict, showToast]
+  );
+
+  const handleManualSync = useCallback(async () => {
+    const user = authUserRef.current;
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    await pushCurrentToCloud(user.id, false);
+    try {
+      const syncedMedia = await syncMediaWithCloud(
+        user.id,
+        wallpaperRef.current,
+        avatarRef.current
+      );
+      setWallpaperGallery(syncedMedia.wallpapers);
+      setAvatarGallery(syncedMedia.avatars);
+    } catch {
+      // Ignore media sync error
+    }
+  }, [pushCurrentToCloud]);
+
+  const handleSignOut = useCallback(
+    async (clearLocalData: boolean) => {
+      if (supabase) {
+        await supabase.auth.signOut();
+      }
+      syncedUidRef.current = null;
+      setAuthUser(null);
+      setSyncStatus('local');
+      setSyncConflict(null);
+      saveSyncMeta({ syncedUserId: null, dirty: false });
+
+      if (clearLocalData) {
+        const fresh = createDefaultAppState();
+        suppressNextSyncRef.current = true;
+        setState(fresh);
+        const [wps, avs] = await Promise.all([
+          MediaDB.wallpapers.getAll(),
+          MediaDB.avatars.getAll(),
+        ]);
+        await Promise.all([
+          ...wps.map((w) => MediaDB.wallpapers.remove(w.id)),
+          ...avs.map((a) => MediaDB.avatars.remove(a.id)),
+        ]);
+        setWallpaperGallery([]);
+        setAvatarGallery([]);
+        saveSyncMeta({ userModified: false, dirty: false, lastModifiedAt: 0, syncedUserId: null });
+        showToast('ออกจากระบบและล้างข้อมูลในเครื่องนี้แล้ว');
+      } else {
+        showToast('ออกจากระบบแล้ว (ข้อมูลยังเก็บไว้ในเครื่องนี้)');
+      }
+    },
+    [showToast]
+  );
+
+  // Listen to Supabase Auth session & run initial zero-data-loss sync
+  useEffect(() => {
+    if (!isCloudEnabled || !supabase) return;
+    let active = true;
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      const user = data.session?.user ?? null;
+      setAuthUser(user);
+      if (user && syncedUidRef.current !== user.id) {
+        syncedUidRef.current = user.id;
+        runInitialCloudSync(user);
+      }
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      const user = session?.user ?? null;
+      setAuthUser(user);
+      if (user && syncedUidRef.current !== user.id) {
+        syncedUidRef.current = user.id;
+        runInitialCloudSync(user);
+      } else if (!user) {
+        syncedUidRef.current = null;
+        setSyncStatus('local');
+      }
+    });
+
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [runInitialCloudSync]);
+
+  // Auto-sync when coming back online or returning to the app tab
+  useEffect(() => {
+    if (!isCloudEnabled || !supabase) return;
+    const onOnline = () => {
+      const user = authUserRef.current;
+      if (!user) return;
+      const meta = loadSyncMeta();
+      if (meta.dirty) {
+        pushCurrentToCloud(user.id, true);
+      } else {
+        runInitialCloudSync(user);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        const user = authUserRef.current;
+        if (user && checkIsOnline() && !syncConflict) {
+          runInitialCloudSync(user);
+        }
+      }
+    };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [pushCurrentToCloud, runInitialCloudSync, syncConflict]);
+
   // Apply theme to DOM whenever theme changes
   useEffect(() => {
     applyThemeToDom(theme);
   }, [theme]);
 
-  // Persist AppState to localStorage & refresh shift notification schedule
+  // Persist AppState to localStorage, refresh shift notification, and debounced cloud sync
   useEffect(() => {
     saveAppState(state);
     const res = scheduleNextShiftNotification();
     setNotifStatusText(res.message || '');
-  }, [state]);
+
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+    if (suppressNextSyncRef.current) {
+      suppressNextSyncRef.current = false;
+      return;
+    }
+
+    const nowTs = Date.now();
+    saveSyncMeta({ userModified: true, dirty: true, lastModifiedAt: nowTs });
+
+    const user = authUserRef.current;
+    if (!isCloudEnabled || !user || syncConflict) return;
+    if (!checkIsOnline()) {
+      setSyncStatus('offline');
+      return;
+    }
+
+    if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
+    syncDebounceRef.current = setTimeout(() => {
+      pushCurrentToCloud(user.id, true);
+    }, 1500);
+  }, [state, theme, pushCurrentToCloud, syncConflict]);
 
   // Load IndexedDB media galleries + fonts on mount and signal splash readiness
   useEffect(() => {
@@ -532,6 +916,9 @@ export default function App() {
           createdAt: Date.now(),
         };
         await MediaDB.wallpapers.add(item);
+        if (authUserRef.current) {
+          uploadCloudMediaItem(authUserRef.current.id, 'wallpapers', item).catch(() => {});
+        }
         lastAddedId = item.id;
       } catch {
         // Skip invalid image
@@ -581,6 +968,9 @@ export default function App() {
 
   const handleDeleteWallpaper = async (id: string) => {
     await MediaDB.wallpapers.remove(id);
+    if (authUserRef.current) {
+      deleteCloudMediaItem(authUserRef.current.id, 'wallpapers', id).catch(() => {});
+    }
     const updated = await MediaDB.wallpapers.getAll();
     setWallpaperGallery(updated);
     setState((prev) =>
@@ -628,6 +1018,9 @@ export default function App() {
           createdAt: Date.now(),
         };
         await MediaDB.avatars.add(item);
+        if (authUserRef.current) {
+          uploadCloudMediaItem(authUserRef.current.id, 'avatars', item).catch(() => {});
+        }
         lastAddedId = item.id;
       } catch {
         // Skip invalid image
@@ -674,6 +1067,9 @@ export default function App() {
           createdAt: Date.now(),
         };
         await MediaDB.wallpapers.add(item);
+        if (authUserRef.current) {
+          uploadCloudMediaItem(authUserRef.current.id, 'wallpapers', item).catch(() => {});
+        }
         const updated = await MediaDB.wallpapers.getAll();
         setWallpaperGallery(updated);
         setState((prev) => ({
@@ -742,6 +1138,9 @@ export default function App() {
         createdAt: existing ? existing.createdAt : Date.now(),
       };
       await MediaDB.avatars.add(item);
+      if (authUserRef.current) {
+        uploadCloudMediaItem(authUserRef.current.id, 'avatars', item).catch(() => {});
+      }
       const updated = await MediaDB.avatars.getAll();
       setAvatarGallery(updated);
       setState((prev) => ({
@@ -758,6 +1157,9 @@ export default function App() {
 
   const handleDeleteAvatar = async (id: string) => {
     await MediaDB.avatars.remove(id);
+    if (authUserRef.current) {
+      deleteCloudMediaItem(authUserRef.current.id, 'avatars', id).catch(() => {});
+    }
     const updated = await MediaDB.avatars.getAll();
     setAvatarGallery(updated);
     setState((prev) =>
@@ -895,6 +1297,10 @@ export default function App() {
           showToast(`ส่งออกไฟล์ CSV เดือน${THAI_MONTHS[month]}แล้ว`);
         }}
         onPrint={() => window.print()}
+        cloudEnabled={isCloudEnabled}
+        authEmail={authUser?.email ?? null}
+        syncStatus={syncStatus}
+        onOpenAuth={() => setAuthModalOpen(true)}
       />
 
       <main className={`main-layout${isFullWidthView ? ' full-mode' : ''}`}>
@@ -1052,6 +1458,13 @@ export default function App() {
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}
             backupStatus={backupStatus}
+            cloudEnabled={isCloudEnabled}
+            authEmail={authUser?.email ?? null}
+            syncStatus={syncStatus}
+            lastSyncedAt={lastSyncedAt}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onManualSync={handleManualSync}
+            onSignOut={handleSignOut}
           />
           </div>
         )}
@@ -1101,6 +1514,23 @@ export default function App() {
         onClose={closeAdjustModal}
         onSaveWallpaper={handleSaveWallpaperAdjust}
         onSaveAvatar={handleSaveAvatarAdjust}
+      />
+
+      {/* Cloud Auth Modal */}
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthSuccess={(msg) => showToast(msg)}
+      />
+
+      {/* Cloud Sync Conflict Resolution Modal */}
+      <SyncConflictModal
+        isOpen={Boolean(syncConflict)}
+        localDaysCount={countScheduleDays(state.schedule)}
+        cloudDaysCount={syncConflict ? countScheduleDays(syncConflict.cloud.appState.schedule) : 0}
+        cloudUpdatedAt={syncConflict?.cloud.clientUpdatedAt || syncConflict?.cloud.updatedAt || 0}
+        busy={syncConflictBusy}
+        onResolve={handleResolveSyncConflict}
       />
 
       {/* Toast Notification */}
